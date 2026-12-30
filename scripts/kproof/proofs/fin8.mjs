@@ -29,10 +29,16 @@ export default async function fin8(f) {
   const commands = async (fn) => {
     const path = process.env.AMS_API_LOG;
     const countNow = () => readFileSync(path, 'utf8').split('Executed DbCommand').length - 1;
-    const before = countNow();
-    const result = await fn();
-    await new Promise((r) => setTimeout(r, 300));
-    return { result, commands: countNow() - before };
+    // The fewest of three reads: a check of what waits, after an earlier save, adds commands of its own (association_docs#293).
+    const counts = [];
+    let result;
+    for (let i = 0; i < 3; i += 1) {
+      const before = countNow();
+      result = await fn();
+      await new Promise((r) => setTimeout(r, 300));
+      counts.push(countNow() - before);
+    }
+    return { result, commands: Math.min(...counts) };
   };
 
   // ---- the known history of a fresh fund ----

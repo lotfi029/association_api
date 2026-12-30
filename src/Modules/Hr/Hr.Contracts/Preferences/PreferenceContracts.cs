@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Hr.Contracts.Preferences;
@@ -9,7 +10,7 @@ public sealed record MyPreferences(
     IReadOnlyList<string> MenuPins,
     IReadOnlyList<string> CreatePins,
     IReadOnlyList<string> ReportPins,
-    bool? NotificationsBell = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NotificationsBell = null);
 
 /// <summary>Always the caller's own: no employee id here, on the route or in the body.</summary>
 public sealed record GetMyPreferencesQuery : IQuery<MyPreferences>;
