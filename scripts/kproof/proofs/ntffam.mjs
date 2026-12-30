@@ -146,7 +146,8 @@ export default async function ntffam(f) {
     const reader = await person('reader', [], ['Beneficiaries.Needs.ViewMoney']);
     await feedNeeds(admin, 5000);
     const household = await family('أسرة سعيد');
-    const id = await need(household, money(1234, { description: 'KPROOF إيجار' }));
+    const box = sql1('select "Id" from fin."FinancialAccounts" where "IsActive" order by "Balance" desc limit 1');
+    const id = await need(household, money(1234, { accountId: box, description: 'KPROOF إيجار' }));
     await isTold(accountant, PAY, household);
     const [row] = await told(accountant, PAY, household);
     eq(`${row.titleAr} | ${row.lineAr}`, `احتياج مالي بانتظار الصرف | ${household.nameAr}`, 'the text');
@@ -334,7 +335,8 @@ export default async function ntffam(f) {
       eq(await title(DATE, n), before, `9 before for ${n}`);
       eq(await title(DATE, n, true), late, `9 late for ${n}`);
       eq(await title(RESEARCH, n), research, `10 for ${n}`);
-      eq((await mine(admin, DELIVER, PAY, DATE)).filter((x) => x.total === n && !x.lineAr.startsWith('بقي')).every((x) => x.lineAr.includes('KPROOF-أسرة')), true, 'the line names families');
+      const names = household.nameAr + (n > 1 ? `، ${household.nameAr}` : '') + (n > 2 ? ` +${n - 2}` : '');
+      for (const kind of [DELIVER, PAY, DATE]) ok((await mine(admin, kind)).some((x) => x.total === n && x.lineAr === names), `the line of ${kind} names the family alone, for ${n}`);
     }
   });
 
