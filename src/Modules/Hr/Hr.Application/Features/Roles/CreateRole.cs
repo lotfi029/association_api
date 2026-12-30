@@ -23,19 +23,19 @@ internal sealed class CreateRoleValidator : AbstractValidator<CreateRoleCommand>
 /// <summary>FR-ROL-002. A created role always starts with an empty permission set - see
 /// <see cref="CreateRoleCommand"/>'s own doc comment; permissions are attached afterward via
 /// <see cref="SetRolePermissionsCommand"/>.</summary>
-internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager, HrDbContext db) : ICommandHandler<CreateRoleCommand, Guid>
+internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager, HrDbContext db) : ICommandHandler<CreateRoleCommand, CreatedRole>
 {
-    public async Task<Result<Guid>> HandleAsync(CreateRoleCommand command, CancellationToken ct = default)
+    public async Task<Result<CreatedRole>> HandleAsync(CreateRoleCommand command, CancellationToken ct = default)
     {
         if (await roleManager.RoleExistsAsync(command.Name))
         {
-            return Result.Failure<Guid>(RoleErrors.DuplicateName);
+            return Result.Failure<CreatedRole>(RoleErrors.DuplicateName);
         }
 
         string nameAr = command.NameAr!.Trim();
         if (await RoleArabicName.IsUsedAsync(db, nameAr, ct))
         {
-            return Result.Failure<Guid>(RoleErrors.DuplicateNameAr);
+            return Result.Failure<CreatedRole>(RoleErrors.DuplicateNameAr);
         }
 
         Result<AppRole> roleResult = AppRole.CreateCustom(command.Name, command.Description, nameAr);
@@ -48,11 +48,13 @@ internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager, HrDbCo
         try
         {
             IdentityResult createResult = await roleManager.CreateAsync(role);
-            return createResult.Succeeded ? Result.Success(role.Id) : Result.Failure<Guid>(RoleErrors.CreateFailed);
+            return createResult.Succeeded
+                ? Result.Success(new CreatedRole(role.Id, RoleVersion.Of(role.ConcurrencyStamp)))
+                : Result.Failure<CreatedRole>(RoleErrors.CreateFailed);
         }
         catch (DbUpdateException ex) when (RoleArabicName.IsTaken(ex))
         {
-            return Result.Failure<Guid>(RoleErrors.DuplicateNameAr);
+            return Result.Failure<CreatedRole>(RoleErrors.DuplicateNameAr);
         }
     }
 }
