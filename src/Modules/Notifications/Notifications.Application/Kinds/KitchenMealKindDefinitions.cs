@@ -16,6 +16,12 @@ internal sealed class KitchenMealKindDefinitions : IKindDefinitions
         {
             ReceivedBy = [HandOut, "Kitchen.MealWaste.Create"],
         },
+        new(KitchenKinds.MealsWasted, NotificationModules.Kitchen, n =>
+            $"تسجيل {ArabicCount.Of(n, "دفعة وجبات", "دفعتي وجبات", "دفعات وجبات", "دفعة وجبات")} هدرًا لانتهاء الصلاحية")
+        {
+            OnlyInforms = true,
+            ReceivedBy = [HandOut, "Kitchen.MealWaste.Create"],
+        },
         new(KitchenKinds.OrderToConfirm, NotificationModules.Kitchen, n => $"{Orders(n)} بانتظار التأكيد")
         {
             ReceivedBy = [BuyMaterials, "Kitchen.Purchases.Manage"],

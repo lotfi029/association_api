@@ -10,12 +10,14 @@
 //   8  an order cancelled in the inventory (28): the line it was for, until its materials are ordered again
 //   9  an order that came short (28), and a line that no longer needs its materials; one that came whole tells nothing
 //  10  the texts for 1, 2, 5 and 11
-// Time passes by moving the end of a batch, or the day an order was made, in the database.
+//  11  batches that the system recorded as waste (20): one notification for one run, which only informs; its texts
+// Time passes by moving the end of a batch, or the day an order was made, in the database. The stack runs the job of expired meals every
+// ten seconds.
 import { api, dayOffset, eq, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { check, mine, morning, one, said } from './ntflib.mjs';
 import { attempt, employeeNames, newUser } from './rvlib.mjs';
 
-const [NEAR_END, TO_CONFIRM, TO_RECEIVE, TO_HAND_OUT, CUT_SHORT] = [19, 25, 26, 27, 28];
+const [NEAR_END, WASTED, TO_CONFIRM, TO_RECEIVE, TO_HAND_OUT, CUT_SHORT] = [19, 20, 25, 26, 27, 28];
 const DRAFT = 1; // PurchaseOrderStatus
 const ORDERS = '/api/inventory/purchase-orders';
 const LINES = '/api/kitchen/production-lines';
@@ -113,6 +115,8 @@ export default async function ntfkm(f) {
     await api('DELETE', path, admin, { reason: 'KPROOF', token });
   };
   const settings = (numbers) => api('PUT', SETTINGS, admin, { defaultWarehouseId: null, ...numbers });
+  /** The number that the cook's own list of kinds says for it. */
+  const number = async (kind) => (await api('GET', '/api/notifications/kinds', people.cook.token)).find((k) => k.kind === kind).number;
   /** The kitchen's home asks about the record, as something that has waited or cannot wait. */
   const warned = async (kind, id) => (await api('GET', '/api/kitchen/decisions', admin)).items
     .some((d) => d.kind === kind && d.entityId === id && ['Warning', 'Danger'].includes(d.severity));
@@ -163,15 +167,15 @@ export default async function ntfkm(f) {
     const read = async () => {
       await check();
       const listed = (await api('GET', '/api/kitchen/meal-batches', admin)).find((b) => b.id === later.id);
-      return [await has(people.cook, NEAR_END, later.nameAr), await warned('MealsExpiring', later.id), listed.isNearExpiry].join();
+      return [await has(people.cook, NEAR_END, later.nameAr), await warned('MealsExpiring', later.id), listed.isNearExpiry, await number(NEAR_END)].join();
     };
     const before = await api('GET', SETTINGS, admin);
     eq(`${before.mealsExpiringHours} ${before.draftOrderDays}`, '24 3', 'the numbers nobody changed');
-    eq(await read(), 'false,false,false', '40 hours are far while the setting is 24');
+    eq(await read(), 'false,false,false,24', '40 hours are far while the setting is 24');
     try {
       const saved = await settings({ mealsExpiringHours: 48 });
       eq(`${saved.mealsExpiringHours} ${saved.draftOrderDays} ${saved.defaultWarehouseId}`, `48 3 ${before.defaultWarehouseId}`, 'only the hours changed');
-      eq(await read(), 'true,true,true', 'and near while it is 48');
+      eq(await read(), 'true,true,true,48', 'and near while it is 48');
       eq((await api('GET', '/api/kitchen/home', admin)).readyMeals.expiringHours, 48, 'the home says the hours');
       for (const wrong of [{ mealsExpiringHours: 0 }, { mealsExpiringHours: 169 }, { draftOrderDays: 0 }, { draftOrderDays: 366 }]) {
         eq((await attempt('PUT', SETTINGS, admin, { defaultWarehouseId: null, ...wrong })).status, 400, JSON.stringify(wrong));
@@ -245,6 +249,7 @@ export default async function ntfkm(f) {
       await settings({ draftOrderDays: 5 });
       await morning(TO_CONFIRM);
       eq(`${await has(people.cook, TO_CONFIRM, waiting.nameAr)} ${await warned('PoAwaitingSend', waiting.id)}`, 'true true', '5 days of 5');
+      eq(await number(TO_CONFIRM), 5, 'the cook\'s own list of kinds says the days');
     } finally {
       await settings({ draftOrderDays: 3 });
     }
@@ -362,6 +367,51 @@ export default async function ntfkm(f) {
     }
     // Only now: a line that still waits takes what is on its way, so that the next lines have something to buy.
     for (const id of cancelled) await api('POST', `${LINES}/${id}/cancel`, admin, { reason: 'KPROOF' }, [200, 204]);
+  });
+
+  await s.proof(11, 'Meals that the system recorded as waste: one notification for one run, which only informs', async () => {
+    const wasted = (...batches) => {
+      const ids = batches.map((b) => `'${b.id}'`).join();
+      return waitFor(() => sql1(`select count(*) from kit."MealBatches" where "Id" in (${ids}) and "RemainingQty" > 0`) === '0', 'the job of expired meals', 40000);
+    };
+    const [first, second, byHand] = [await batch('رز'), await batch('خبز'), await batch('شوربة')];
+    endsIn(12, first);
+    await check();
+    eq(await has(people.cook, NEAR_END, first.nameAr), true, 'the first is near its end');
+    await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: byHand.id, quantity: 4, reason: 'Expired', notes: note }, [200, 201]);
+    endsIn(-1, first, second);
+    await wasted(first, second);
+    await check();
+    const theirs = async (person) => (await mine(person.token, WASTED)).find((n) => n.lineAr.includes(first.nameAr));
+    const told = [];
+    for (const [label, person] of Object.entries(people)) if (await theirs(person)) told.push(label);
+    eq(told.sort().join(' '), 'admin cook manager out waste', 'who is told');
+    const sent = await theirs(people.cook);
+    eq(`${sent.titleAr} | ${sent.module} ${sent.total} ${sent.isDone} ${sent.isUnread}`, 'تسجيل دفعتي وجبات هدرًا لانتهاء الصلاحية | kitchen 2 false true', 'both in one, and nothing is «تم»');
+    const named = async () => (await one(people.cook.token, sent.id)).records.map((r) => `${r.recordId} ${r.nameAr}`).sort().join(' / ');
+    const both = [first, second].map((b) => `${b.id} ${b.nameAr}`).sort().join(' / ');
+    eq(await named(), both, 'it opens the batches');
+    eq((await row(people.cook, NEAR_END, first.nameAr)).isDone, true, 'nothing is left to hand out: 19 is done');
+    eq((await mine(people.cook.token, WASTED)).some((n) => n.lineAr.includes(byHand.nameAr)), false, 'what a person recorded is not told');
+    endsIn(100, second); // without its waste its meals are there again, and the job would record them once more
+    await remove(`/api/kitchen/meal-waste/${sql1(`select "Id" from kit."MealWaste" where "MealBatchId" = '${second.id}'`)}`);
+    await remove(`/api/kitchen/meal-batches/${second.id}`);
+    await check();
+    eq(`${await named() === both} ${(await theirs(people.cook)).isDone}`, 'true false', 'a deleted batch changes nothing in it');
+
+    for (const [count, text] of [
+      [1, 'تسجيل دفعة وجبات هدرًا لانتهاء الصلاحية'],
+      [5, 'تسجيل 5 دفعات وجبات هدرًا لانتهاء الصلاحية'],
+      [11, 'تسجيل 11 دفعة وجبات هدرًا لانتهاء الصلاحية'],
+    ]) {
+      const batches = [];
+      for (let i = 0; i < count; i++) batches.push(await batch(`منتهية ${i}`));
+      const reader = await newUser(admin, 'ntfkmreader', ['Cook']);
+      endsIn(-1, ...batches);
+      await wasted(...batches);
+      await check();
+      eq((await mine(reader.token, WASTED)).map((n) => `${n.titleAr} (${n.total})`).join(' / '), `${text} (${count})`, `${count}`);
+    }
   });
 
   return s.results;
