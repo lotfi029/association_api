@@ -46,29 +46,7 @@ internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, 
     {
         EnsureLoaded();
 
-        // A direct per-user grant (H5's UserPermissionOverride) is never scope-limited,
-        // regardless of what role also grants it - matches the source: an explicit personal
-        // grant is org-wide by construction, not inherited scope-limiting from a role.
-        if (_directOverrideGrants!.Contains(permission))
-        {
-            return false;
-        }
-
-        // RV1 (HR-H3, N7): the Employee role is not an elevated grant - it holds only self-service
-        // permissions (none since HR-REDESIGN removed the leave ones), so it never widens scope on its own.
-        // Limited = the granting roles minus Employee are empty (an Employee-only grant is
-        // self-scoped, as ApplyScope already is for a user who manages no department) or exactly
-        // {Manager}. Before RV1 only exactly {Manager} was limited, so {Employee} and
-        // {Manager, Employee} were org-wide. A permission no role grants (held only by
-        // implication from a direct override) stays not limited, as before.
-        if (!_grantingRolesByPermission!.TryGetValue(permission, out HashSet<string>? grantingRoles))
-        {
-            return false;
-        }
-
-        var elevated = new HashSet<string>(grantingRoles, StringComparer.Ordinal);
-        elevated.Remove(SystemRoleNames.Employee);
-        return elevated.Count == 0 || elevated.Count == 1 && elevated.Contains(SystemRoleNames.Manager);
+        return ScopeRule.IsLimited(_grantingRolesByPermission!.GetValueOrDefault(permission), _directOverrideGrants!.Contains(permission));
     }
 
     private void EnsureLoaded()

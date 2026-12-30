@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Notifications.Contracts;
 using Notifications.Contracts.Days;
+using Notifications.Contracts.Waiting;
 using Notifications.Infrastructure.Access;
 using Notifications.Infrastructure.Check;
 using Notifications.Infrastructure.Days;
@@ -40,6 +41,7 @@ internal sealed class NotificationsModule : IModule
         services.AddHostedService<NotificationLoop>();
 
         services.AddScoped(Assembly.Load("Notifications.Application").GetType("Notifications.Application.Features.MyNotifications", throwOnError: true)!);
+        services.AddWaitingSources(Assembly.Load("Notifications.Application")); // kind 39, which is of every module
         services.AddModuleCqrs<NotificationsDbContext>(Assembly.Load("Notifications.Application"));
         services.AddModuleIntegrationEvents<NotificationsDbContext>(typeof(NotificationsModule).Assembly);
 
