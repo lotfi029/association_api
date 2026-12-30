@@ -19,10 +19,7 @@ public partial class _20261230131732_NotificationsSettings : Migration
                 Kind = table.Column<int>(type: "integer", nullable: false),
                 Days = table.Column<int>(type: "integer", nullable: false)
             },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_Days", x => x.Kind);
-            });
+            constraints: table => table.PrimaryKey("PK_Days", x => x.Kind));
 
         migrationBuilder.CreateTable(
             name: "KindsOff",
@@ -32,10 +29,7 @@ public partial class _20261230131732_NotificationsSettings : Migration
                 EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
                 Kind = table.Column<int>(type: "integer", nullable: false)
             },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_KindsOff", x => new { x.EmployeeId, x.Kind });
-            });
+            constraints: table => table.PrimaryKey("PK_KindsOff", x => new { x.EmployeeId, x.Kind }));
     }
 
     /// <inheritdoc />
