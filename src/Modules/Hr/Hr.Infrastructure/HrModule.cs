@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Notifications.Contracts.Receivers;
 using Notifications.Contracts.Waiting;
 
 namespace Hr.Infrastructure;
@@ -97,6 +98,7 @@ internal sealed class HrModule : IModule
         // preserving the no-Contracts-references-Contracts invariant).
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
         services.AddScoped<IEmployeeAccessReader, EmployeeAccessReader>(); // association_docs#292: who a notification reaches
+        services.AddScoped<IDepartmentReach, DepartmentReach>(); // association_docs#303: inside which departments
 
         // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
