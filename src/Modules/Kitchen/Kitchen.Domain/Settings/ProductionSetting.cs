@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Settings;
@@ -22,6 +23,15 @@ internal sealed class ProductionSetting : Entity, IAuditable
     public Guid? DefaultFundId { get; private set; }
     public Guid? DefaultWarehouseId { get; private set; }
 
+    public const int DefaultMealsExpiringHours = 24;
+    public const int DefaultDraftOrderDays = 3;
+
+    /// <summary>A meal batch is near its end from this many hours before (association_docs#301).</summary>
+    public int MealsExpiringHours { get; private set; } = DefaultMealsExpiringHours;
+
+    /// <summary>A draft order of the kitchen waits too long after this many days (association_docs#301).</summary>
+    public int DraftOrderDays { get; private set; } = DefaultDraftOrderDays;
+
     /// <summary>KLF-2 (H2): the last real attempt to retire the hidden kitchen store, kept across restarts.</summary>
     public DateTime? StoreRetirementAttemptAtUtc { get; private set; }
 
@@ -33,6 +43,28 @@ internal sealed class ProductionSetting : Entity, IAuditable
     public string[]? StoreRetirementFailureArgs { get; private set; }
 
     public static ProductionSetting New() => new(SingletonId);
+
+    public Result SetMealsExpiringHours(int hours)
+    {
+        if (hours is < 1 or > 168)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        MealsExpiringHours = hours;
+        return Result.Success();
+    }
+
+    public Result SetDraftOrderDays(int days)
+    {
+        if (days is < 1 or > 365)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        DraftOrderDays = days;
+        return Result.Success();
+    }
 
     public void RecordStoreRetirement(DateTime atUtc, Error? failure)
     {
