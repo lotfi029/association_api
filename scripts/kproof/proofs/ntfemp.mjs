@@ -93,10 +93,11 @@ export default async function ntfemp(f) {
     const [opened, waited] = [await newUser(admin, 'ntfemplocked'), await newUser(admin, 'ntfemplocked')];
     const typing = await newUser(admin, 'ntfemptyping');
     await wrongPasswords(typing, 4);
-    await lock(opened);
-    await lock(waited);
     const row = async (person) => (await about(officer, person, LOCKED))[0];
-    await waitFor(async () => (await row(opened)) && (await row(waited)), 'both', 30000);
+    for (const person of [opened, waited]) { // one after the other: two that one check finds are one notification
+      await lock(person);
+      await waitFor(() => row(person), 'each', 30000);
+    }
     eq((await about(officer, typing, LOCKED)).length, 0, 'four wrong passwords lock nothing');
 
     await api('POST', `/api/employees/${opened.id}/unlock`, admin, undefined, [200, 204]);
@@ -309,7 +310,7 @@ export default async function ntfemp(f) {
     const [own] = await mine(admin, DRAFTS);
     eq((await one(admin, own.id)).records.map((r) => r.recordId).join(), admins, '«مدير النظام» has their own alone');
 
-    await api('POST', `/api/inventory/purchase-orders/${made[ORDERS]}/cancel`, token, { reason: note }, [200, 204]);
+    await api('PUT', `/api/inventory/purchase-orders/${made[ORDERS]}/cancel`, token, { reason: note }, [200, 204]);
     await waitFor(async () => (await mine(token, DRAFTS))[0].remaining === 7, 'one is no draft any more', 30000);
   });
 
