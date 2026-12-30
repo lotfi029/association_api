@@ -359,7 +359,8 @@ export default async function ntfspn(f) {
     await s.proof(11, 'No text, line or record holds an amount or a need\'s title', async () => {
       const rows = await mine(admin, ...ALL);
       eq(ALL.filter((kind) => !rows.some((n) => n.kind === kind)).join(), '', 'every kind is there to read');
-      const windows = await Promise.all(rows.map((n) => one(admin, n.id)));
+      const windows = [];
+      for (const n of rows) windows.push(await one(admin, n.id));
       const read = said(rows) + windows.flatMap((w) => [w.titleAr, ...w.records.map((r) => r.nameAr)]).join();
       eq(`${read.includes(String(AMOUNT))} ${read.includes('سر طبي')}`, 'false false', 'neither the amount nor the title');
     });
