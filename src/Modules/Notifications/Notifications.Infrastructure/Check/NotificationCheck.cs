@@ -48,16 +48,22 @@ internal sealed class NotificationCheck(
         state.Ran(now);
 
         IReadOnlyList<Answer> answers = await AskAsync(ct);
-        List<Matter> open = await db.Matters.Where(m => m.SolvedAtUtc == null).ToListAsync(ct);
+        DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
+        List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
         List<Receiver> receivers =
         [
             .. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor).Select(p => new Receiver(p.EmployeeId, p.Permissions)),
         ];
 
-        Changes changes = Comparison.Compare(open, answers, receivers, now);
+        Changes changes = Comparison.Compare(known, answers, receivers, now);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);
+        }
+
+        foreach (Matter matter in changes.Reopened)
+        {
+            matter.Reopen();
         }
 
         db.Matters.AddRange(changes.Opened);

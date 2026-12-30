@@ -32,4 +32,7 @@ internal sealed class Matter
     public DateTimeOffset? SolvedAtUtc { get; private set; }
 
     public void Solve(DateTimeOffset atUtc) => SolvedAtUtc ??= atUtc;
+
+    /// <summary>It waits again soon after «تم» (<see cref="Comparison.ReopensWithin"/>).</summary>
+    public void Reopen() => SolvedAtUtc = null;
 }
