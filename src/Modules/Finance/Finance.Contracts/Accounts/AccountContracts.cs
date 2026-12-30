@@ -2,11 +2,12 @@ using BuildingBlocks.Messaging;
 
 namespace Finance.Contracts.Accounts;
 
-/// <summary><see cref="Type"/> is <c>Cash</c> or <c>Bank</c>. An account carries money of any fund.</summary>
+/// <summary><see cref="Type"/> is <c>Cash</c> or <c>Bank</c>. An account carries money of any fund. <see cref="CheckAfterDays"/> is the setting:
+/// how long an account may go without a check.</summary>
 public sealed record AccountSummary(
     Guid Id, string Number, string NameAr, string Type, string? BankName, string? AccountNumber,
     decimal Balance, bool IsActive, DateOnly? LastReconciledOn = null, decimal PendingIn = 0, decimal PendingOut = 0,
-    bool IsMain = false);
+    bool IsMain = false, int CheckAfterDays = 30);
 
 /// <summary><see cref="HasMovements"/>: the account has a ledger row other than an Opening one (its opening balance and
 /// fund are then locked). <see cref="FundId"/>: whose its starting balance was, null outside the caller's funds.
