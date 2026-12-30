@@ -6,10 +6,13 @@ namespace BuildingBlocks.Documents;
 /// <summary>FC A5: draws a <see cref="DocumentModel"/> as PDF with <see cref="PdfLayout"/> and <see cref="PdfBlocks"/>.</summary>
 public static class PdfDocumentRenderer
 {
-    public static byte[] Render(DocumentModel model, OrganizationBranding branding)
+    public static byte[] Render(DocumentModel model, OrganizationBranding branding) => Render([model], branding);
+
+    /// <summary>EXP-C: several documents in one file, in the order given. Each starts on a new page with the whole letterhead
+    /// and counts its own pages («صفحة 1 من 2»), as if it were printed alone.</summary>
+    public static byte[] Render(IReadOnlyList<DocumentModel> models, OrganizationBranding branding)
     {
         DocumentFonts.EnsureRegistered();
-        model = PdfText.Clean(model); // FC-FIX-1 (H4)
         static string? C(string? v) => v is null ? null : PdfText.Clean(v);
         branding = branding with
         {
@@ -22,18 +25,48 @@ public static class PdfDocumentRenderer
             Address = C(branding.Address),
             Phone = C(branding.Phone),
         };
-        return Document.Create(doc => doc.Page(page =>
+        IDocument[] documents = [.. models.Select(m => One(PdfText.Clean(m), branding))]; // FC-FIX-1 (H4)
+        return documents.Length == 1 ? documents[0].GeneratePdf() : Document.Merge(documents).UseOriginalPageNumbers().GeneratePdf();
+    }
+
+    private static Document One(DocumentModel model, OrganizationBranding branding) =>
+        Document.Create(doc => doc.Page(page =>
         {
             PdfLayout.Page(page, branding, model.Page);
             page.Content().Column(col =>
             {
                 col.Spacing(2);
-                foreach (DocBlock block in model.Blocks)
+                foreach (List<DocBlock> section in Sections(model.Blocks))
                 {
-                    col.Item().Element(c => Draw(c, block));
+                    // A title alone fits anywhere, so the room is asked for with what it names: it never ends a page by itself.
+                    IContainer item = section[0] is DocSection ? col.Item().EnsureSpace(120) : col.Item();
+                    item.Column(part =>
+                    {
+                        part.Spacing(2);
+                        foreach (DocBlock block in section)
+                        {
+                            part.Item().Element(c => Draw(c, block));
+                        }
+                    });
                 }
             });
-        })).GeneratePdf();
+        }));
+
+    /// <summary>The blocks in groups, each from a section title to the block before the next one.</summary>
+    private static List<List<DocBlock>> Sections(IReadOnlyList<DocBlock> blocks)
+    {
+        List<List<DocBlock>> sections = [];
+        foreach (DocBlock block in blocks)
+        {
+            if (sections.Count == 0 || block is DocSection)
+            {
+                sections.Add([]);
+            }
+
+            sections[^1].Add(block);
+        }
+
+        return sections;
     }
 
     private static void Draw(IContainer c, DocBlock block)
@@ -44,7 +77,7 @@ public static class PdfDocumentRenderer
                 c.SectionTitle(n, s.Title, s.Badge);
                 break;
             case DocSection s:
-                c.EnsureSpace(90).PaddingTop(10).PaddingBottom(3).BorderBottom(1).BorderColor(PdfTheme.Navy)
+                c.PaddingTop(10).PaddingBottom(3).BorderBottom(0.75f).BorderColor(PdfTheme.Teal)
                     .Text("• " + s.Title).FontSize(11).Bold().FontColor(PdfTheme.Navy);
                 break;
             case DocTitle t:
@@ -71,7 +104,7 @@ public static class PdfDocumentRenderer
                 Text(c, t);
                 break;
             case DocBox box:
-                c.PaddingTop(5).Border(0.5f).BorderColor(PdfTheme.Line).Padding(5).Column(col =>
+                c.PaddingTop(6).Border(0.75f).BorderColor(PdfTheme.Rule).Padding(6).Column(col =>
                 {
                     foreach (DocBlock b in box.Blocks)
                     {

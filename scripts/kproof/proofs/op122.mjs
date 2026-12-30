@@ -7,7 +7,7 @@
 // 3  Saving the details and the sign-in lines works and leaves LogoId alone.
 // 4  A Word export: both page headers carry the built-in logo, and every picture (the faded watermark too) is the one printed
 //    before the KPROOF logo was set.
-// 5  An Excel export: the same, for the printed header and the sheet background.
+// 5  An Excel export: the printed page and the sheet each have one picture, the faded logo, unchanged by the KPROOF logo.
 // LogoId and the association's saved values are put back at the end; the KPROOF logo row stays (BR-007).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +32,7 @@ const same = (actual, expected, what) => eq(JSON.stringify(actual), JSON.stringi
 export default async function op122(f) {
   const s = suite('op122');
   const { admin, sk } = f.tokens;
-  const builtIn = sha256(readFileSync(join(REPO, 'src', 'BuildingBlocks.Documents', 'Assets', 'brand', 'rowad-letterhead.png')));
+  const builtIn = sha256(readFileSync(join(REPO, 'src', 'BuildingBlocks.Documents', 'Assets', 'brand', 'rowad-lettering.png')));
   const uploaded = sha256(Buffer.from(PIXEL, 'base64'));
   const letterhead = () => api('GET', LETTERHEAD, admin);
   const valuesOf = (l) => Object.fromEntries(VALUES.map((k) => [k, l[k]]));
@@ -138,11 +138,12 @@ export default async function op122(f) {
       same(all(parts), all(wordBefore), 'the pictures before and after the KPROOF logo');
     });
 
-    await s.proof(5, 'Excel: the printed header carries the built-in logo, and the sheet background is unchanged', async () => {
+    await s.proof(5, 'Excel: the faded logo is behind the printed page and behind the sheet, and both are unchanged', async () => {
       const parts = await fresh(excel);
       const header = (p) => pictures(p, EXCEL_HEADER).map(([, hashes]) => hashes);
       const background = (p) => pictures(p, EXCEL_SHEET).map(([, hashes]) => hashes);
-      same(header(parts), [[builtIn]], 'the header picture');
+      eq(header(parts).flat().length, 1, 'one picture behind the printed page');
+      same(header(parts), header(excelBefore), 'the picture of the printed page before and after the KPROOF logo');
       noUpload(parts);
       eq(background(parts).flat().length, 1, 'one sheet background');
       same(background(parts), background(excelBefore), 'the sheet background before and after the KPROOF logo');

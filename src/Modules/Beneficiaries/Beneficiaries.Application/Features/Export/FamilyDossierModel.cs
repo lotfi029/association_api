@@ -119,8 +119,9 @@ internal static class FamilyDossierModel
     {
         List<PdfColumn> columns =
         [
-            new("م", 0.4f), new("الاسم", 2), new("الصلة", 0.9f), new("الهوية", 1.6f), new("تاريخ الميلاد / السن", 1.4f),
-            new("النوع", 0.6f), new("الحالة الاجتماعية", 1), new("التعليم", 0.9f), new("العمل / المهنة", 1.1f),
+            // «الاسم» holds a person's number and «الهوية» a national number of 14 digits, each on one line in Word too.
+            new("م", 0.35f), new("الاسم", 2.2f), new("الصلة", 0.8f), new("الهوية", 2), new("تاريخ الميلاد / السن", 1.4f),
+            new("النوع", 0.7f), new("الحالة الاجتماعية", 1.2f), new("التعليم", 0.9f), new("العمل / المهنة", 1.1f),
         ];
         if (d.IncludeHealth)
         {

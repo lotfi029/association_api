@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\brand\*.png" LogicalName="brand/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\brand\*.svg" LogicalName="brand/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets\fonts\*.ttf" LogicalName="fonts/%(Filename)%(Extension)" />
     <None Include="Assets\fonts\OFL-*.txt" />
   </ItemGroup>

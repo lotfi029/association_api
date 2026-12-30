@@ -8,13 +8,13 @@ using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace BuildingBlocks.Documents;
 
-/// <summary>FC A5 (plan §6, D3) + EXP-1 design A: draws a <see cref="DocumentModel"/> as DOCX - one right-to-left section
-/// (<c>w:bidi</c>), A4. First page (<c>w:titlePg</c>): the letterhead (the Rowad mark centred, the organisation in navy, the
-/// contact line, a double navy rule); the body opens with the title in teal and the information box. Later pages: one compact
-/// line. Every page: the organisation's logo as a centred faded watermark (<see cref="LogoWatermark"/>, WM) and the footer
-/// «سري … · صفحة PAGE من NUMPAGES». Tables: <c>w:bidiVisual</c>, a navy repeating header row (<c>w:tblHeader</c>), zebra
-/// rows that never split (<c>w:cantSplit</c>), a total row under a navy rule, fixed widths. Font Arial (D3); text through
-/// <see cref="BidiRuns"/>.</summary>
+/// <summary>FC A5 (plan §6, D3), theme «الإطار» (EXP-C): draws a <see cref="DocumentModel"/> as DOCX - one right-to-left section
+/// (<c>w:bidi</c>), A4. Every page: a navy and teal double frame, the organisation's logo as a centred faded watermark
+/// (<see cref="LogoWatermark"/>) and the footer «سري … · صفحة PAGE من NUMPAGES». First page (<c>w:titlePg</c>): the letterhead; the
+/// body opens with the title in a navy box and the information cells. Later pages: one compact line. Tables:
+/// <c>w:bidiVisual</c>, a navy outer line and thin rules with no fill, a repeating header row (<c>w:tblHeader</c>) over a double
+/// line, rows that never split (<c>w:cantSplit</c>), a total row under a double line, fixed widths. Font Arial (D3); text
+/// through <see cref="BidiRuns"/>.</summary>
 public static class DocxDocumentRenderer
 {
     private const int PageWidth = 11906;
@@ -31,7 +31,7 @@ public static class DocxDocumentRenderer
             main.Document = new Document(new Body());
             AddStyles(main);
             HeaderPart first = main.AddNewPart<HeaderPart>();
-            first.Header = BuildLetterhead(first, branding);
+            first.Header = BuildLetterhead(first, branding, model.Page.IsReport);
             HeaderPart header = main.AddNewPart<HeaderPart>();
             header.Header = BuildCompactHeader(header, branding, model.Page);
             FooterPart footer = main.AddNewPart<FooterPart>();
@@ -59,13 +59,27 @@ public static class DocxDocumentRenderer
                 new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
                 new FooterReference { Type = HeaderFooterValues.First, Id = main.GetIdOfPart(firstFooter) },
                 new PageSize { Width = PageWidth, Height = PageHeight },
-                new PageMargin { Top = 794, Bottom = 680, Left = MarginSide, Right = MarginSide, Header = 340, Footer = 340, Gutter = 0 },
+                new PageMargin { Top = 794, Bottom = 760, Left = MarginSide, Right = MarginSide, Header = 680, Footer = 560, Gutter = 0 },
+                Frame(),
                 new TitlePage(),
                 new BiDi()));
             main.Document.Save();
         }
 
         return stream.ToArray();
+    }
+
+    /// <summary>EXP-C: the page's double navy frame, measured from the paper's edge. Word draws one colour a side, so the inner
+    /// line is navy here (teal in the PDF).</summary>
+    private static PageBorders Frame()
+    {
+        string navy = PdfTheme.Navy.TrimStart('#');
+        return new PageBorders(
+            new TopBorder { Val = BorderValues.Double, Size = 6, Space = 18, Color = navy },
+            new LeftBorder { Val = BorderValues.Double, Size = 6, Space = 18, Color = navy },
+            new BottomBorder { Val = BorderValues.Double, Size = 6, Space = 18, Color = navy },
+            new RightBorder { Val = BorderValues.Double, Size = 6, Space = 18, Color = navy })
+        { OffsetFrom = PageBorderOffsetValues.Page };
     }
 
     private static void AddStyles(MainDocumentPart main)
@@ -122,10 +136,11 @@ public static class DocxDocumentRenderer
         {
             case DocSection s:
                 {
-                    string title = s.Number is int n ? $"{n.ToString(CultureInfo.InvariantCulture)}  {s.Title}" : "• " + s.Title;
-                    Paragraph p = Para(title, bold: true, color: PdfTheme.Navy, halfPoints: 23, keepNext: true,
-                        borders: new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 6, Color = PdfTheme.Navy.TrimStart('#') }),
-                        before: "200", after: "80");
+                    string title = s.Number is int n ? $"{n.ToString(CultureInfo.InvariantCulture)}. {s.Title}" : "• " + s.Title;
+                    Paragraph p = Para(title, bold: true, color: PdfTheme.Navy, halfPoints: 24, keepNext: true,
+                        align: s.Number is null ? null : JustificationValues.Center,
+                        borders: s.Number is null ? new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 6, Color = PdfTheme.Teal.TrimStart('#') }) : null,
+                        before: "220", after: "100");
                     if (s.Badge is not null)
                     {
                         foreach (Run r in BidiRuns.Build("   " + s.Badge, false, PdfTheme.Danger, 15))
@@ -176,7 +191,7 @@ public static class DocxDocumentRenderer
                         rows.Add(row);
                     }
 
-                    yield return Table(columns.Select(c => c.Item1).ToList(), null, rows, null, width, shadedColumns: [.. columns.Select(c => c.Item2)]);
+                    yield return Table(columns.Select(c => c.Item1).ToList(), null, rows, null, width, keyColumns: [.. columns.Select(c => c.Item2)]);
                     yield return Spacer();
                     break;
                 }
@@ -275,18 +290,29 @@ public static class DocxDocumentRenderer
                 new RightBorder { Val = BorderValues.Nil }, new InsideHorizontalBorder { Val = BorderValues.Nil }, new InsideVerticalBorder { Val = BorderValues.Nil }));
         props.Append(new TableLayout { Type = TableLayoutValues.Fixed });
         props.Append(new TableCellMarginDefault(
-            new TopMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellLeftMargin { Width = 80, Type = TableWidthValues.Dxa },
-            new BottomMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellRightMargin { Width = 80, Type = TableWidthValues.Dxa }));
+            new TopMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellLeftMargin { Width = 60, Type = TableWidthValues.Dxa },
+            new BottomMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellRightMargin { Width = 60, Type = TableWidthValues.Dxa }));
         return props;
     }
 
     private static Table Table(
         IReadOnlyList<float> widths, IReadOnlyList<string>? headers, IReadOnlyList<IReadOnlyList<string>> rows, IReadOnlyList<string>? footer,
-        int width, bool[]? shadedColumns = null, bool[]? cardColors = null)
+        int width, bool[]? keyColumns = null, bool[]? cardColors = null)
     {
         float sum = widths.Sum();
         int[] twips = [.. widths.Select(w => (int)(width * w / sum))];
-        var table = new Table(TableProps(width));
+        // EXP-C: a data table is ruled inside a navy line, in small type so a title of one word stays whole in a narrow column; a key/value grid has only the line under each row; cards are navy boxes.
+        TableProperties tableProps = TableProps(width);
+        if (keyColumns is not null)
+        {
+            tableProps.ReplaceChild(Borders(null, PdfTheme.Rule, vertical: false), tableProps.GetFirstChild<TableBorders>()!);
+        }
+        else
+        {
+            tableProps.ReplaceChild(Borders(PdfTheme.Navy, cardColors is null ? PdfTheme.Rule : PdfTheme.Navy), tableProps.GetFirstChild<TableBorders>()!);
+        }
+
+        var table = new Table(tableProps);
         var grid = new TableGrid();
         foreach (int w in twips)
         {
@@ -299,17 +325,14 @@ public static class DocxDocumentRenderer
             var hr = new TableRow(new TableRowProperties(new TableHeader(), new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Paper, fill: PdfTheme.Navy));
+                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Navy, bottomRule: true, halfPoints: 16));
             }
 
             table.Append(hr);
         }
 
-        bool zebra = headers is not null; // design A: zebra rows in data tables, never in key/value grids or cards
-        int index = 0;
         foreach (IReadOnlyList<string> row in rows)
         {
-            string? rowFill = zebra && index++ % 2 == 1 ? PdfTheme.Shade : null;
             var tr = new TableRow(new TableRowProperties(new CantSplit()));
             if (row.Count == 1 && twips.Length > 1)
             {
@@ -320,11 +343,10 @@ public static class DocxDocumentRenderer
                 for (int i = 0; i < twips.Length; i++)
                 {
                     string value = i < row.Count ? row[i] : "";
-                    bool shaded = shadedColumns is not null && shadedColumns[i];
-                    string? color = cardColors is not null ? (cardColors[i] ? PdfTheme.Danger : PdfTheme.Navy) : shaded ? PdfTheme.Navy : null;
-                    bool shade = shaded || cardColors is not null;
-                    tr.Append(Cell(shaded || value.Length > 0 || shadedColumns is not null ? value : ArabicFormat.Dash, twips[i], bold: shade, color: color,
-                        fill: shade ? PdfTheme.Shade : rowFill));
+                    bool key = keyColumns is not null && keyColumns[i];
+                    string? color = cardColors is not null ? (cardColors[i] ? PdfTheme.Danger : PdfTheme.Navy) : key ? PdfTheme.Muted : null;
+                    tr.Append(Cell(keyColumns is not null || value.Length > 0 ? value : ArabicFormat.Dash, twips[i],
+                        bold: cardColors is not null || keyColumns is not null && !key, color: color, center: cardColors is not null, halfPoints: headers is null ? 18 : 17));
                 }
             }
 
@@ -336,7 +358,7 @@ public static class DocxDocumentRenderer
             var fr = new TableRow(new TableRowProperties(new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, color: PdfTheme.Navy, topRule: true));
+                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, color: PdfTheme.Navy, topRule: true, halfPoints: 17));
             }
 
             table.Append(fr);
@@ -345,8 +367,10 @@ public static class DocxDocumentRenderer
         return table;
     }
 
-    /// <summary>A cell; its properties in the schema's order (tcW, gridSpan, tcBorders, shd).</summary>
-    private static TableCell Cell(string text, int width, bool bold = false, string? color = null, string? fill = null, int span = 1, bool topRule = false)
+    /// <summary>A cell; its properties in the schema's order (tcW, gridSpan, tcBorders).</summary>
+    private static TableCell Cell(
+        string text, int width, bool bold = false, string? color = null, int span = 1, bool topRule = false, bool bottomRule = false, bool center = false,
+        int halfPoints = 18)
     {
         var props = new TableCellProperties(new TableCellWidth { Width = width.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
         if (span > 1)
@@ -354,64 +378,85 @@ public static class DocxDocumentRenderer
             props.Append(new GridSpan { Val = span });
         }
 
+        string navy = PdfTheme.Navy.TrimStart('#');
         if (topRule)
         {
-            props.Append(new TableCellBorders(new TopBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }));
+            props.Append(new TableCellBorders(new TopBorder { Val = BorderValues.Double, Size = 6, Color = navy }));
         }
-
-        if (fill is not null)
+        else if (bottomRule)
         {
-            props.Append(new Shading { Val = ShadingPatternValues.Clear, Color = "auto", Fill = fill.TrimStart('#') });
+            props.Append(new TableCellBorders(new BottomBorder { Val = BorderValues.Double, Size = 6, Color = navy }));
         }
 
-        return new TableCell(props, Para(text, bold, color, 17));
+        return new TableCell(props, Para(text, bold, color, halfPoints, align: center ? JustificationValues.Center : null));
     }
 
-    /// <summary>The body's opening: the title in teal, centred, and the information box (reference, export number, when and
-    /// who - <see cref="PdfPageInfo.Meta"/>).</summary>
+    /// <summary>A table's lines: around it (<paramref name="outer"/>, null = none, with the bottom one kept as an inner line)
+    /// and inside it.</summary>
+    private static TableBorders Borders(string? outer, string inner, bool vertical = true)
+    {
+        string i = inner.TrimStart('#');
+        string? o = outer?.TrimStart('#');
+        T Outer<T>(T border) where T : BorderType
+        {
+            border.Val = o is null ? BorderValues.Nil : BorderValues.Single;
+            if (o is not null)
+            {
+                border.Size = 8;
+                border.Color = o;
+            }
+
+            return border;
+        }
+
+        BottomBorder bottom = o is null ? new BottomBorder { Val = BorderValues.Single, Size = 6, Color = i } : Outer(new BottomBorder());
+        return new TableBorders(
+            Outer(new TopBorder()), Outer(new LeftBorder()), bottom, Outer(new RightBorder()),
+            new InsideHorizontalBorder { Val = BorderValues.Single, Size = 6, Color = i },
+            vertical ? new InsideVerticalBorder { Val = BorderValues.Single, Size = 6, Color = i } : new InsideVerticalBorder { Val = BorderValues.Nil });
+    }
+
+    /// <summary>The body's opening: the title in a navy box, centred, and the information box, one cell for each part
+    /// (reference, export number, when and who - <see cref="PdfPageInfo.Meta"/>), its name over its value.</summary>
     private static IEnumerable<OpenXmlElement> TitleAndMeta(PdfPageInfo info)
     {
-        yield return Para(info.Title, bold: true, color: PdfTheme.Teal, halfPoints: 28, align: JustificationValues.Center, before: "60", after: "100");
+        int titleWidth = Math.Min(ContentWidth, 1400 + info.Title.Length * 190);
+        TableProperties titleProps = TableProps(titleWidth);
+        titleProps.ReplaceChild(Borders(PdfTheme.Navy, PdfTheme.Navy), titleProps.GetFirstChild<TableBorders>()!);
+        titleProps.InsertAfter(new TableJustification { Val = TableRowAlignmentValues.Center }, titleProps.GetFirstChild<TableWidth>()!);
+        yield return new Table(titleProps,
+            new TableGrid(new GridColumn { Width = titleWidth.ToString(CultureInfo.InvariantCulture) }),
+            new TableRow(new TableCell(
+                new TableCellProperties(new TableCellWidth { Width = titleWidth.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }),
+                Para(info.Title, bold: true, color: PdfTheme.Navy, halfPoints: 32, align: JustificationValues.Center, before: "40", after: "40"))));
+        yield return Spacer();
+        if (info.Stamp is { } stamp)
+        {
+            yield return Para(stamp, bold: true, color: PdfTheme.Danger, halfPoints: 40, align: JustificationValues.Center);
+        }
+
         IReadOnlyList<(string Key, string Value)> meta = info.Meta();
         if (meta.Count == 0)
         {
             yield break;
         }
 
-        int half = ContentWidth / 2;
-        var table = new Table(TableProps(ContentWidth, borders: false),
-            new TableGrid(new GridColumn { Width = half.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = half.ToString(CultureInfo.InvariantCulture) }));
-        string line = PdfTheme.Line.TrimStart('#');
-        table.GetFirstChild<TableProperties>()!.ReplaceChild(
-            new TableBorders(
-                new TopBorder { Val = BorderValues.Single, Size = 4, Color = line }, new LeftBorder { Val = BorderValues.Single, Size = 4, Color = line },
-                new BottomBorder { Val = BorderValues.Single, Size = 4, Color = line }, new RightBorder { Val = BorderValues.Single, Size = 4, Color = line },
-                new InsideHorizontalBorder { Val = BorderValues.Nil }, new InsideVerticalBorder { Val = BorderValues.Nil }),
-            table.GetFirstChild<TableProperties>()!.GetFirstChild<TableBorders>()!);
-        for (int i = 0; i < meta.Count; i += 2)
+        int each = ContentWidth / meta.Count;
+        TableProperties props = TableProps(ContentWidth);
+        props.ReplaceChild(Borders(PdfTheme.Rule, PdfTheme.Rule), props.GetFirstChild<TableBorders>()!);
+        var grid = new TableGrid();
+        var row = new TableRow(new TableRowProperties(new CantSplit()));
+        foreach ((string key, string value) in meta)
         {
-            var tr = new TableRow(new TableRowProperties(new CantSplit()));
-            for (int j = 0; j < 2; j++)
-            {
-                var props = new TableCellProperties(new TableCellWidth { Width = half.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
-                Paragraph p = Para("", halfPoints: 17);
-                if (i + j < meta.Count)
-                {
-                    (string key, string value) = meta[i + j];
-                    p = Para(key + "  ", color: PdfTheme.Muted, halfPoints: 17);
-                    foreach (Run r in BidiRuns.Build(value, true, PdfTheme.Ink, 17))
-                    {
-                        p.Append(r);
-                    }
-                }
-
-                tr.Append(new TableCell(props, p));
-            }
-
-            table.Append(tr);
+            string w = each.ToString(CultureInfo.InvariantCulture);
+            grid.Append(new GridColumn { Width = w });
+            row.Append(new TableCell(
+                new TableCellProperties(new TableCellWidth { Width = w, Type = TableWidthUnitValues.Dxa }),
+                Para(key, color: PdfTheme.Muted, halfPoints: 16, after: "0"),
+                Para(value, bold: true, halfPoints: 19)));
         }
 
-        yield return table;
+        yield return new Table(props, grid, row);
         yield return Spacer();
     }
 
@@ -419,7 +464,7 @@ public static class DocxDocumentRenderer
     /// <paramref name="maxHeight"/> EMU with its aspect ratio kept.</summary>
     private static Drawing Mark(HeaderPart part, long maxWidth, long maxHeight, uint id)
     {
-        byte[] bytes = DocumentAssets.RowadLetterhead;
+        byte[] bytes = DocumentAssets.RowadLettering;
         ImagePart image = part.AddImagePart(ImagePartType.Png);
         using (var ms = new MemoryStream(bytes))
         {
@@ -444,12 +489,11 @@ public static class DocxDocumentRenderer
 
     /// <summary>The first page's letterhead (design A, LH): one borderless three-cell row - the Arabic lines on the right,
     /// the logo in the centre, the English lines on the left (the table is <c>bidiVisual</c>, so the first cell is the right
-    /// one), a thin teal rule under each side block - then the contact line and the double navy rule.</summary>
-    private static Header BuildLetterhead(HeaderPart part, OrganizationBranding branding)
+    /// one), each side with the name first and large - then the contact line.</summary>
+    private static Header BuildLetterhead(HeaderPart part, OrganizationBranding branding, bool isReport)
     {
         const int logo = 1900;
         int side = (ContentWidth - logo) / 2;
-        string teal = PdfTheme.Teal.TrimStart('#');
 
         TableCell Cell(int width, IEnumerable<OpenXmlElement> content) =>
             new(new OpenXmlElement[]
@@ -467,16 +511,11 @@ public static class DocxDocumentRenderer
                 yield break;
             }
 
-            for (int i = 0; i < lines.Count; i++)
+            foreach (string text in lines.OrderByDescending(l => l == nameLine))
             {
-                bool last = i == lines.Count - 1;
-                int size = lines[i] == nameLine ? 23 : 18;
+                bool name = text == nameLine;
+                int size = name ? (rtl ? 26 : 22) : 18;
                 var props = new ParagraphProperties();
-                if (last)
-                {
-                    props.Append(new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 6, Color = teal, Space = 2 }));
-                }
-
                 if (rtl)
                 {
                     props.Append(new BiDi());
@@ -485,7 +524,7 @@ public static class DocxDocumentRenderer
                 props.Append(new SpacingBetweenLines { Before = "0", After = "10" });
                 props.Append(new Justification { Val = rtl ? JustificationValues.Right : JustificationValues.Left });
                 var p = new Paragraph(props);
-                foreach (Run r in BidiRuns.Build(lines[i], true, PdfTheme.Navy, size))
+                foreach (Run r in BidiRuns.Build(text, name, name ? PdfTheme.Navy : PdfTheme.Muted, size))
                 {
                     p.Append(r);
                 }
@@ -494,8 +533,12 @@ public static class DocxDocumentRenderer
             }
         }
 
-        var logoPara = new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = "0", After = "0" }, new Justification { Val = JustificationValues.Center }),
-            new Run(Mark(part, 28L * 36000, 24L * 36000, 1U)));
+        var logoPara = new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = "0", After = "0" }, new Justification { Val = JustificationValues.Center }));
+        if (!isReport)
+        {
+            logoPara.Append(new Run(Mark(part, 28L * 36000, 20L * 36000, 1U)));
+        }
+
         var table = new Table(TableProps(ContentWidth, borders: false),
             new TableGrid(new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = logo.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }),
             new TableRow(
@@ -509,49 +552,43 @@ public static class DocxDocumentRenderer
             header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, before: "40", after: "0"));
         }
 
-        header.Append(new Paragraph(new ParagraphProperties(
-            new ParagraphBorders(new BottomBorder { Val = BorderValues.Double, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { Before = "0", After = "120" })));
+        header.Append(new Paragraph(new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "60" })));
         return header;
     }
 
-    /// <summary>Later pages: the mark, the organisation and «title · reference» on one line, then a navy rule.</summary>
+    /// <summary>Later pages: the mark, the organisation and «title · reference» on one line, then a double teal rule.</summary>
     private static Header BuildCompactHeader(HeaderPart part, OrganizationBranding branding, PdfPageInfo info)
     {
-        const int logo = 700;
+        int logo = info.IsReport ? 60 : 700;
         const int side = 4200;
         int middle = ContentWidth - logo - side;
         var logoCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = logo.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, 8L * 36000, 8L * 36000, 2U))));
+            info.IsReport ? new Paragraph() : new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, 8L * 36000, 8L * 36000, 2U))));
         var nameCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = middle.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
             Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 20));
         var titleCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = side.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            Para(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}", bold: true, color: PdfTheme.Teal, halfPoints: 18, align: JustificationValues.Left));
+            Para(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}", bold: true, color: PdfTheme.Navy, halfPoints: 18, align: JustificationValues.Left));
         var table = new Table(TableProps(ContentWidth, borders: false),
             new TableGrid(new GridColumn { Width = logo.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = middle.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }),
             new TableRow(logoCell, nameCell, titleCell));
         var rule = new Paragraph(new ParagraphProperties(
-            new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
+            new ParagraphBorders(new BottomBorder { Val = BorderValues.Double, Size = 6, Color = PdfTheme.Teal.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
         return new Header(Watermark(part, "2"), table, rule);
     }
 
-    /// <summary>WM (owner pick A): the organisation's logo, centred on the page margins, large (up to 340 × 450 pt) and
-    /// already faded to navy at 7 % (<see cref="LogoWatermark"/>) - Word's own picture-watermark shape (a VML picture in the
-    /// header, behind the text), so it shows on every page. A logo that can't be faded leaves an empty paragraph.</summary>
+    /// <summary>EXP-C: the faded lettering (<see cref="LogoWatermark"/>), centred on the page margins - Word's own
+    /// picture-watermark shape (a VML picture in the header, behind the text), so it shows on every page.</summary>
     private static Paragraph Watermark(HeaderPart part, string id)
     {
         var props = new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact });
-        if (LogoWatermark.Png(DocumentAssets.RowadLetterhead) is not { } faded)
-        {
-            return new Paragraph(props);
-        }
-
+        byte[] faded = LogoWatermark.Png();
         ImagePart image = part.AddImagePart(ImagePartType.Png);
         using (var ms = new MemoryStream(faded))
         {
             image.FeedData(ms);
         }
 
-        (long w, long h) = ImageInfo.Fit(faded, 340, 450);
+        (long w, long h) = ImageInfo.Fit(faded, 340, 505);
         string relId = part.GetIdOfPart(image);
         string xml =
             "<w:pict xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
@@ -570,15 +607,15 @@ public static class DocxDocumentRenderer
 
     private static Footer BuildFooter(PdfPageInfo info)
     {
-        Paragraph p = Para($"{info.ConfidentialLine} · {info.FooterCodes} · صفحة ", color: PdfTheme.Muted, halfPoints: 14,
-            borders: new ParagraphBorders(new TopBorder { Val = BorderValues.Single, Size = 4, Color = PdfTheme.Line.TrimStart('#') }));
-        p.Append(new SimpleField(BidiRuns.Make("1", false, false, PdfTheme.Muted, 14)) { Instruction = " PAGE " });
-        foreach (Run r in BidiRuns.Build(" من ", false, PdfTheme.Muted, 14))
+        Paragraph p = Para($"{info.ConfidentialLine} · {info.FooterCodes} · صفحة ", color: PdfTheme.Muted, halfPoints: 16,
+            borders: new ParagraphBorders(new TopBorder { Val = BorderValues.Single, Size = 6, Color = PdfTheme.Teal.TrimStart('#') }));
+        p.Append(new SimpleField(BidiRuns.Make("1", false, false, PdfTheme.Muted, 16)) { Instruction = " PAGE " });
+        foreach (Run r in BidiRuns.Build(" من ", false, PdfTheme.Muted, 16))
         {
             p.Append(r);
         }
 
-        p.Append(new SimpleField(BidiRuns.Make("1", false, false, PdfTheme.Muted, 14)) { Instruction = " NUMPAGES " });
+        p.Append(new SimpleField(BidiRuns.Make("1", false, false, PdfTheme.Muted, 16)) { Instruction = " NUMPAGES " });
         return new Footer(p);
     }
 }

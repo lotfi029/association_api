@@ -317,7 +317,7 @@ internal static class SpnDocs
                 t.Footer is null ? null : [.. t.Footer.Select((v, i) => v is null ? "" : Format(v, t.Columns[i].Kind))]));
         }
 
-        var page = new PdfPageInfo(d.Title, d.Reference, number, "SPN", "سري — للاستخدام الداخلي", exportedBy, now);
+        var page = new PdfPageInfo(d.Title, d.Reference, number, "SPN", "سري — للاستخدام الداخلي", exportedBy, now, IsReport: true);
         return new DocumentModel(page, blocks);
     }
 

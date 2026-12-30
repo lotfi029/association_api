@@ -1,112 +1,68 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Security.Cryptography;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 
 namespace BuildingBlocks.Documents;
 
-/// <summary>WM (2026-12-17, owner pick A): the logo itself is the watermark - the organisation's logo, centred, large and
-/// very faint, on every PDF and Word page and behind every Excel sheet. One routine turns the built-in logo
-/// (<see cref="DocumentAssets.RowadLetterhead"/>, a PNG) into a navy silhouette at <see cref="Opacity"/> on a
-/// transparent background:
-/// <list type="bullet">
-/// <item>an SVG filter turns each pixel's darkness into alpha (white → transparent), keeps the logo's own transparency and paints it <see cref="PdfTheme.Navy"/>;</item>
-/// <item>QuestPDF (its own Skia, no new dependency) rasterises it with <c>UseTransparentBackground</c> into an RGBA PNG.</item>
-/// </list>
-/// The result is cached per logo (SHA-256), so the logo is faded once per process. A logo whose size can't be read
-/// gets no watermark (null) - never a failed export.</summary>
+/// <summary>EXP-C (theme «الإطار», owner pick 2026-12-30): the watermark is the association's «رواد» lettering, large and
+/// faint, on every PDF and Word page and behind every Excel sheet. It is made from the drawing
+/// (<see cref="DocumentAssets.RowadLettering"/>, an SVG), so it is sharp at any size, painted <see cref="PdfTheme.Teal"/> at
+/// <see cref="Opacity"/>. QuestPDF (its own Skia, no new dependency) draws it into a PNG, once per process.</summary>
 public static class LogoWatermark
 {
-    /// <summary>The watermark's strength: navy at 7 %, the same as the old name watermark.</summary>
-    public const double Opacity = 0.07;
+    /// <summary>The watermark's strength: teal at 11 %.</summary>
+    public const double Opacity = 0.11;
 
-    /// <summary>The faded PNG's long side in pixels - sharp at the printed size (about 12 cm).</summary>
-    private const int LongSide = 1400;
+    /// <summary>The drawing's own box (the SVG's viewBox).</summary>
+    private const int BoxWidth = 280;
+    private const int BoxHeight = 510;
 
-    /// <summary>The Excel sheet background's canvas (pixels): Excel tiles a background, so the faded logo sits centred on
+    /// <summary>The faded PNG's height in pixels - sharp at the printed size (about 18 cm).</summary>
+    private const int Height = 1700;
+
+    /// <summary>The Excel sheet background's canvas (pixels): Excel tiles a background, so the lettering sits centred on
     /// a white canvas larger than a screen of cells - one mark in view, never a pattern.</summary>
     private const int SheetWidth = 2400;
     private const int SheetHeight = 1600;
 
-    /// <summary>The logo's long side on the sheet canvas.</summary>
-    private const int SheetLongSide = 900;
+    /// <summary>The lettering's height on the sheet canvas.</summary>
+    private const int SheetMarkHeight = 900;
 
-    private static readonly ConcurrentDictionary<string, byte[]?> Cache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, byte[]> Cache = new(StringComparer.Ordinal);
 
-    /// <summary>The faded logo as a transparent PNG, or null when the logo's format or size can't be read.</summary>
-    public static byte[]? Png(byte[] logo)
+    /// <summary>The faded lettering on a transparent ground.</summary>
+    public static byte[] Png() => Cache.GetOrAdd("page", _ => Draw(Height * BoxWidth / BoxHeight, Height, Height, transparent: true));
+
+    /// <summary>The Excel sheet background: the faded lettering centred on a white canvas.</summary>
+    public static byte[] SheetPng() => Cache.GetOrAdd("sheet", _ => Draw(SheetWidth, SheetHeight, SheetMarkHeight, transparent: false));
+
+    private static byte[] Draw(int width, int height, int markHeight, bool transparent)
     {
-        string key = Convert.ToHexString(SHA256.HashData(logo));
-        return Cache.GetOrAdd(key, _ => Build(logo, null));
-    }
-
-    /// <summary>The Excel sheet background: the faded logo centred on a white <see cref="SheetWidth"/> ×
-    /// <see cref="SheetHeight"/> canvas, or null when the logo can't be read.</summary>
-    public static byte[]? SheetPng(byte[] logo)
-    {
-        string key = "sheet:" + Convert.ToHexString(SHA256.HashData(logo));
-        return Cache.GetOrAdd(key, _ => Build(logo, (SheetWidth, SheetHeight)));
-    }
-
-    /// <summary>The faded logo's pixel size (width, height), or null.</summary>
-    public static (int Width, int Height)? Size(byte[] logo) => Png(logo) is { } png ? ImageInfo.Size(png) : null;
-
-    private static byte[]? Build(byte[] logo, (int Width, int Height)? canvas)
-    {
-        if (ImageInfo.Size(logo) is not (int w, int h) || w <= 0 || h <= 0)
-        {
-            return null;
-        }
-
-        double scale = (double)(canvas is null ? LongSide : SheetLongSide) / Math.Max(w, h);
-        int width = Math.Max(1, (int)Math.Round(w * scale));
-        int height = Math.Max(1, (int)Math.Round(h * scale));
-        (int pageWidth, int pageHeight) = canvas ?? (width, height);
-        string svg = Svg(logo, width, height, pageWidth, pageHeight, canvas is not null);
-
         DocumentFonts.EnsureRegistered();
-        try
+        string svg = Svg(width, height, markHeight, transparent);
+        IDocument doc = Document.Create(c => c.Page(p =>
         {
-            IDocument doc = Document.Create(c => c.Page(p =>
-            {
-                p.Size(pageWidth, pageHeight, Unit.Point);
-                p.Margin(0);
-                p.Content().Svg(svg);
-            }));
-            byte[] image = doc.GenerateImages(new ImageGenerationSettings
-            {
-                ImageFormat = ImageFormat.Png,
-                RasterDpi = 72,
-                UseTransparentBackground = canvas is null,
-            }).First();
-            return image;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+            p.Size(width, height, Unit.Point);
+            p.Margin(0);
+            p.Content().Svg(svg);
+        }));
+        return doc.GenerateImages(new ImageGenerationSettings
         {
-            return null;
-        }
+            ImageFormat = ImageFormat.Png,
+            RasterDpi = 72,
+            UseTransparentBackground = transparent,
+        }).First();
     }
 
-    /// <summary>The tint: alpha = (1 − luminance) × the logo's own alpha, colour = navy, the whole group at <see cref="Opacity"/>.</summary>
-    private static string Svg(byte[] logo, int width, int height, int pageWidth, int pageHeight, bool white)
+    private static string Svg(int width, int height, int markHeight, bool transparent)
     {
-        string w = width.ToString(CultureInfo.InvariantCulture);
-        string h = height.ToString(CultureInfo.InvariantCulture);
-        string pw = pageWidth.ToString(CultureInfo.InvariantCulture);
-        string ph = pageHeight.ToString(CultureInfo.InvariantCulture);
-        string x = ((pageWidth - width) / 2).ToString(CultureInfo.InvariantCulture);
-        string y = ((pageHeight - height) / 2).ToString(CultureInfo.InvariantCulture);
-        string background = white ? $"<rect width='{pw}' height='{ph}' fill='#FFFFFF'/>" : "";
-        string opacity = Opacity.ToString("0.###", CultureInfo.InvariantCulture);
-        return
-            $"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='{pw}' height='{ph}' viewBox='0 0 {pw} {ph}'>" + background +
-            "<defs><filter id='t' x='0' y='0' width='100%' height='100%' color-interpolation-filters='sRGB'>" +
-            "<feColorMatrix in='SourceGraphic' type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -0.2126 -0.7152 -0.0722 0 1' result='ink'/>" +
-            "<feComposite in='ink' in2='SourceAlpha' operator='in' result='mask'/>" +
-            $"<feFlood flood-color='{PdfTheme.Navy}' result='navy'/>" +
-            "<feComposite in='navy' in2='mask' operator='in'/>" +
-            "</filter></defs>" +
-            $"<g opacity='{opacity}'><image x='{x}' y='{y}' width='{w}' height='{h}' preserveAspectRatio='none' xlink:href='data:image/png;base64,{Convert.ToBase64String(logo)}' filter='url(#t)'/></g></svg>";
+        static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+        double scale = (double)markHeight / BoxHeight;
+        string x = N((width - BoxWidth * scale) / 2);
+        string y = N((height - markHeight) / 2.0);
+        string ground = transparent ? "" : $"<rect width='{width}' height='{height}' fill='#FFFFFF'/>";
+        return $"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>{ground}"
+            + $"<path transform='translate({x} {y}) scale({N(scale)})' fill='{PdfTheme.Teal}' fill-opacity='{N(Opacity)}' fill-rule='evenodd' d='{DocumentAssets.RowadLetteringPath}'/></svg>";
     }
 }

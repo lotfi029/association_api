@@ -4,7 +4,7 @@ namespace BuildingBlocks.Documents;
 
 /// <summary>LH (official letterhead): the organisation printed on every export. The right side of the letterhead is
 /// Arabic (ministry, name, «المشهرة برقم … لسنة …» in Arabic-Indic digits), the centre the logo, the left side the same
-/// three lines in English. The logo is fixed (OP-122, <see cref="DocumentAssets.RowadLetterhead"/>), so it isn't part of
+/// three lines in English. The logo is fixed (OP-122, <see cref="DocumentAssets.RowadLettering"/>), so it isn't part of
 /// the branding. The values are edited in «الإعدادات ← بيانات الجمعية والترويسة» (stored by Hr) and read through
 /// <see cref="IOrganizationBrandingSource"/>; <see cref="From"/> gives the defaults when nothing has been saved.
 /// <para>The English fields are named <c>*Latin</c>, never <c>*En</c>: the English-name gate (BS change #10) forbids an English
