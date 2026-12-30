@@ -247,14 +247,17 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSu
 
 // ---------------------------------------------------------------- D4: production settings
 
-/// <summary>D4 «إعدادات الإنتاج»: the default production warehouse (optional).</summary>
-public sealed record ProductionSettings(Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr);
+/// <summary>D4 «إعدادات الإنتاج»: the default production warehouse (optional), and the numbers that the kitchen's pages and its
+/// notifications follow (1 to 365): <c>LineShortDays</c> = a line short of materials waits for someone from this many days before its
+/// planned day; <c>LineFinishDays</c> = a line in production waits to be finished after this many days (association_docs#300).</summary>
+public sealed record ProductionSettings(Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr, int LineShortDays, int LineFinishDays);
 
 public sealed record GetProductionSettingsQuery : IQuery<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsCommand(Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
+/// <summary>What is null stays as it is.</summary>
+public sealed record UpdateProductionSettingsCommand(Guid? DefaultWarehouseId, int? LineShortDays = null, int? LineFinishDays = null) : ICommand<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsRequest(Guid? DefaultWarehouseId);
+public sealed record UpdateProductionSettingsRequest(Guid? DefaultWarehouseId, int? LineShortDays = null, int? LineFinishDays = null);
 
 // ---------------------------------------------------------------- KL-A6: «مخازن المطبخ»
 

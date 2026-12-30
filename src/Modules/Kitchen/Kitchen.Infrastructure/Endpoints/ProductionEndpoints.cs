@@ -124,7 +124,7 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetProductionSettingsQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.View);
         k.MapPut("/settings", async (UpdateProductionSettingsRequest r, ICommandHandler<UpdateProductionSettingsCommand, ProductionSettings> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateProductionSettingsCommand(r.DefaultWarehouseId), ct)).Match(Results.Ok, p => p.ToProblem()))
+            (await handler.HandleAsync(new UpdateProductionSettingsCommand(r.DefaultWarehouseId, r.LineShortDays, r.LineFinishDays), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.Update);
 
         // KL-A6 «مخازن المطبخ»: the warehouses a production line may use.

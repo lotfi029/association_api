@@ -469,6 +469,8 @@ internal sealed class ProductionSettingConfiguration : IEntityTypeConfiguration<
         b.ToTable("ProductionSettings");
         b.ConfigureEntityConventions();
         b.Property<uint>("xmin").IsRowVersion();
+        b.Property(x => x.LineShortDays).HasDefaultValue(ProductionSetting.DefaultLineShortDays);
+        b.Property(x => x.LineFinishDays).HasDefaultValue(ProductionSetting.DefaultLineFinishDays);
         b.Property(x => x.StoreRetirementFailureCode).HasMaxLength(200);
         b.Property(x => x.StoreRetirementFailureDescription).HasMaxLength(2000);
     }

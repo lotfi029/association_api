@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Settings;
@@ -22,6 +23,15 @@ internal sealed class ProductionSetting : Entity, IAuditable
     public Guid? DefaultFundId { get; private set; }
     public Guid? DefaultWarehouseId { get; private set; }
 
+    public const int DefaultLineShortDays = 3;
+    public const int DefaultLineFinishDays = 1;
+
+    /// <summary>A line short of materials waits for someone from this many days before its planned day (association_docs#300).</summary>
+    public int LineShortDays { get; private set; } = DefaultLineShortDays;
+
+    /// <summary>A line in production waits to be finished after this many days (association_docs#300).</summary>
+    public int LineFinishDays { get; private set; } = DefaultLineFinishDays;
+
     /// <summary>KLF-2 (H2): the last real attempt to retire the hidden kitchen store, kept across restarts.</summary>
     public DateTime? StoreRetirementAttemptAtUtc { get; private set; }
 
@@ -33,6 +43,28 @@ internal sealed class ProductionSetting : Entity, IAuditable
     public string[]? StoreRetirementFailureArgs { get; private set; }
 
     public static ProductionSetting New() => new(SingletonId);
+
+    public Result SetLineShortDays(int days)
+    {
+        if (days is < 1 or > 365)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        LineShortDays = days;
+        return Result.Success();
+    }
+
+    public Result SetLineFinishDays(int days)
+    {
+        if (days is < 1 or > 365)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        LineFinishDays = days;
+        return Result.Success();
+    }
 
     public void RecordStoreRetirement(DateTime atUtc, Error? failure)
     {

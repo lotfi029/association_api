@@ -16,7 +16,7 @@ partial class KitchenDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225223418_KitchenHandledRequests";
+    public override string LastMigrationId => "20261230131011_KitchenLineDays";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1775,6 +1775,16 @@ partial class KitchenDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
+
+                b.Property<int>("LineFinishDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(1);
+
+                b.Property<int>("LineShortDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(3);
 
                 b.Property<DateTime?>("StoreRetirementAttemptAtUtc")
                     .HasColumnType("timestamp with time zone");
