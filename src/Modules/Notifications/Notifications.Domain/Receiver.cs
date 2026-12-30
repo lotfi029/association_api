@@ -23,11 +23,11 @@ internal sealed record Receiver(Guid EmployeeId, IReadOnlySet<string> Permission
         (bool everyFund, List<Guid> funds) = (Funds.All, [.. Funds.Ids]);
         (bool everyDepartment, List<Guid> departments) = (Departments.All, [.. Departments.Ids]);
         return m =>
-            (m.AnyOf.Any(p => held.Contains(p)) || m.AnyOf.Length == 0 && m.OnlyEmployeeId != null)
-            && m.AllOf.All(p => held.Contains(p))
-            && (m.OnlyEmployeeId == null || m.OnlyEmployeeId == me)
-            && (m.FundId == null || everyFund || funds.Contains(m.FundId.Value))
-            && (!m.AllFunds || everyFund)
-            && (m.DepartmentId == null || everyDepartment || departments.Contains(m.DepartmentId.Value));
+            (m.Who.AnyOf.Any(p => held.Contains(p)) || m.Who.AnyOf.Length == 0 && m.Who.OnlyEmployeeId != null)
+            && m.Who.AllOf.All(p => held.Contains(p))
+            && (m.Who.OnlyEmployeeId == null || m.Who.OnlyEmployeeId == me)
+            && (m.Who.FundId == null || everyFund || funds.Contains(m.Who.FundId.Value))
+            && (!m.Who.AllFunds || everyFund)
+            && (m.Who.DepartmentId == null || everyDepartment || departments.Contains(m.Who.DepartmentId.Value));
     }
 }

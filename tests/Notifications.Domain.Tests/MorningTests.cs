@@ -183,9 +183,9 @@ public sealed class MorningTests
         Assert.Same(earlier, Assert.Single(changes.Emptied));
     }
 
-    private static WaitingNow Loan(string nameAr) => new(Return, Guid.NewGuid(), nameAr, [Lend]);
+    private static WaitingNow Loan(string nameAr) => new(Return, Guid.NewGuid(), nameAr, new([Lend]));
 
-    private static Matter Told(WaitingNow record) => new(record.Kind, record.RecordId, record.NameAr, record.AnyOf, Now.AddDays(-3), record.Date, record.Stage);
+    private static Matter Told(WaitingNow record) => new(record, Now.AddDays(-3));
 
     private static Matter Solved(WaitingNow record, int hoursAgo = 2)
     {

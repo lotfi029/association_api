@@ -1,15 +1,10 @@
 namespace Notifications.Domain;
 
 /// <summary>A record as a module's answer has it.</summary>
-internal sealed record WaitingNow(int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf, DateOnly? Date = null, Stage Stage = Stage.None, int? Days = null)
+internal sealed record WaitingNow(int Kind, Guid RecordId, string NameAr, WhoMayAct Who, DateOnly? Date = null, Stage Stage = Stage.None, int? Days = null)
 {
     public Guid? OpensId { get; init; }
     public int Text { get; init; }
-    public IReadOnlyList<string> AllOf { get; init; } = [];
-    public Guid? OnlyEmployeeId { get; init; }
-    public Guid? FundId { get; init; }
-    public bool AllFunds { get; init; }
-    public Guid? DepartmentId { get; init; }
 }
 
 /// <summary>What one source answered for its kinds. Nothing is told now for the kinds in <see cref="Quiet"/>: it is not their morning
@@ -27,7 +22,7 @@ internal sealed record Answer(
 internal sealed record Changes(
     IReadOnlyList<Matter> Opened, IReadOnlyList<Matter> Reopened, IReadOnlyList<Matter> Solved, IReadOnlyList<Notification> Sent,
     IReadOnlyList<(Matter Matter, Stage Stage)> Moved, IReadOnlyList<Notification> Emptied, IReadOnlyList<NotificationMatter> Left,
-    IReadOnlyList<(Matter Matter, WaitingNow Now)> Reassigned);
+    IReadOnlyList<(Matter Matter, WhoMayAct Who)> Reassigned);
 
 /// <summary>The heart of the check: what was told, against what waits now. No database, no clock and nothing changed here.
 /// <para>A source that failed is left out of the answers, so its kinds are in none of them and stay as they are.</para></summary>
@@ -83,11 +78,11 @@ internal static class Comparison
                select new Notification(receiver.EmployeeId, news.Key.Kind, news.Select(n => n.Matter), now, news.Key.Stage, first.Days) { Text = first.Text },
         ];
 
-        List<(Matter Matter, WaitingNow Now)> reassigned =
+        List<(Matter Matter, WhoMayAct Who)> reassigned =
         [
             .. open.Except(solved).Concat(reopened).Select(m => (Matter: m, Now: waiting.GetValueOrDefault((m.Kind, m.RecordId))))
-                .Where(m => m.Now is not null && !m.Matter.IsAssignedAs(m.Now))
-                .Select(m => (m.Matter, m.Now!)),
+                .Where(m => m.Now is not null && m.Matter.Who != m.Now.Who)
+                .Select(m => (m.Matter, m.Now!.Who)),
         ];
 
         List<Notification> emptied = [.. earlier.Where(n => n.Matters.All(l => movedIds.Contains(l.MatterId)))];

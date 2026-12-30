@@ -63,9 +63,9 @@ internal sealed class NotificationCheck(
         List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
         List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
         IReadOnlyDictionary<Guid, Reached> funds =
-            await ReachAsync(answers, r => r.FundId is not null || r.AllFunds, "funds", ids => reach.FundsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, who => who.FundId is not null || who.AllFunds, "funds", ids => reach.FundsAsync(ids, ct), people, ct);
         IReadOnlyDictionary<Guid, Reached> departments =
-            await ReachAsync(answers, r => r.DepartmentId is not null, "departments", ids => reach.DepartmentsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, who => who.DepartmentId is not null, "departments", ids => reach.DepartmentsAsync(ids, ct), people, ct);
         List<Receiver> receivers =
         [
             .. people.Select(p => new Receiver(p.EmployeeId, p.Permissions)
@@ -92,9 +92,9 @@ internal sealed class NotificationCheck(
             matter.MoveTo(stage);
         }
 
-        foreach ((Matter matter, WaitingNow record) in changes.Reassigned)
+        foreach ((Matter matter, WhoMayAct who) in changes.Reassigned)
         {
-            matter.Reassign(record);
+            matter.Reassign(who);
         }
 
         db.RemoveRange(changes.Left);
@@ -136,10 +136,10 @@ internal sealed class NotificationCheck(
     /// <summary>What people reach, asked only when a record is told by it. When it is not answered, the answers that need it count as
     /// failed: a record that is told to nobody now is news to nobody later.</summary>
     private async Task<IReadOnlyDictionary<Guid, Reached>> ReachAsync(
-        List<Answer> answers, Func<WaitingNow, bool> needsIt, string what, Func<Guid[], Task<IReadOnlyDictionary<Guid, Reached>>> ask,
+        List<Answer> answers, Func<WhoMayAct, bool> needsIt, string what, Func<Guid[], Task<IReadOnlyDictionary<Guid, Reached>>> ask,
         IEnumerable<EmployeeAccess> people, CancellationToken ct)
     {
-        if (answers.Exists(a => a.Records.Any(needsIt)))
+        if (answers.Exists(a => a.Records.Any(r => needsIt(r.Who))))
         {
             try
             {
@@ -147,9 +147,9 @@ internal sealed class NotificationCheck(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                int[] waiting = [.. answers.Where(a => a.Records.Any(needsIt)).SelectMany(a => a.Kinds)];
+                int[] waiting = [.. answers.Where(a => a.Records.Any(r => needsIt(r.Who))).SelectMany(a => a.Kinds)];
                 logger.LogError(ex, "Which {What} people reach was not answered; the kinds {Kinds} stay as they are", what, waiting);
-                answers.RemoveAll(a => a.Records.Any(needsIt));
+                answers.RemoveAll(a => a.Records.Any(r => needsIt(r.Who)));
             }
         }
 
@@ -180,11 +180,15 @@ internal sealed class NotificationCheck(
         return answers;
     }
 
-    private static WaitingNow ToWaitingNow(WaitingRecord r) => new(r.Kind, r.RecordId, r.NameAr, r.AnyOf, r.Date, (Stage)r.Stage, r.Days)
+    private static WaitingNow ToWaitingNow(WaitingRecord r) => new(r.Kind, r.RecordId, r.NameAr, WhoMayActOn(r), r.Date, (Stage)r.Stage, r.Days)
     {
         OpensId = r.OpensId,
         Text = r.Text,
-        AllOf = r.AllOf,
+    };
+
+    private static WhoMayAct WhoMayActOn(WaitingRecord r) => new([.. r.AnyOf])
+    {
+        AllOf = [.. r.AllOf],
         OnlyEmployeeId = r.OnlyEmployeeId,
         FundId = r.FundId,
         AllFunds = r.AllFunds,

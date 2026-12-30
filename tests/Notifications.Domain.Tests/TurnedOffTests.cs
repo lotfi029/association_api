@@ -25,7 +25,7 @@ public sealed class TurnedOffTests
     public void A_record_that_became_late_leaves_the_earlier_notification_of_who_turned_it_off_as_it_is()
     {
         WaitingNow loan = Record(Return) with { Stage = Stage.Before };
-        Matter told = new(Return, loan.RecordId, loan.NameAr, loan.AnyOf, Now.AddDays(-3), stage: Stage.Before);
+        Matter told = new(loan, Now.AddDays(-3));
         Notification kept = new(Keeper, Return, [told], Now.AddDays(-3), Stage.Before);
         Notification replaced = new(Manager, Return, [told], Now.AddDays(-3), Stage.Before);
 
@@ -38,7 +38,7 @@ public sealed class TurnedOffTests
         Assert.Empty(changes.Left);
     }
 
-    private static WaitingNow Record(int kind) => new(kind, Guid.NewGuid(), "أسرة أحمد", [Act]);
+    private static WaitingNow Record(int kind) => new(kind, Guid.NewGuid(), "أسرة أحمد", new([Act]));
 
     private static Receiver Person(Guid id) => new(id, new HashSet<string> { Act });
 }

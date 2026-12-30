@@ -35,7 +35,7 @@ public sealed class RetentionTests
 
     private static Notification Sent(int kind, DateTimeOffset atUtc, params Matter[] matters) => new(Guid.NewGuid(), kind, matters, atUtc);
 
-    private static Matter Waiting() => new(LowStock, Guid.NewGuid(), "أرز", ["Inventory.PurchaseOrders.Manage"], LongAgo);
+    private static Matter Waiting() => new(new WaitingNow(LowStock, Guid.NewGuid(), "أرز", new(["Inventory.PurchaseOrders.Manage"])), LongAgo);
 
     private static Matter Solved(DateTimeOffset atUtc)
     {

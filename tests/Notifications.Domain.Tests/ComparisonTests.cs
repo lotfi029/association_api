@@ -41,7 +41,7 @@ public sealed class ComparisonTests
     [Fact]
     public void Two_kinds_in_one_check_are_two_notifications()
     {
-        WaitingNow transfer = new(Transfer, Guid.NewGuid(), "ت-5", [Order]);
+        WaitingNow transfer = new(Transfer, Guid.NewGuid(), "ت-5", new([Order]));
 
         Changes changes = Comparison.Compare([], [Answered([LowStock, Transfer], Low("أرز"), transfer)], [Person(Keeper, Order)], Now);
 
@@ -66,7 +66,7 @@ public sealed class ComparisonTests
         Assert.Empty(changes.Sent);
     }
 
-    private static Matter Told(WaitingNow record) => new(record.Kind, record.RecordId, record.NameAr, record.AnyOf, Now.AddHours(-3));
+    private static Matter Told(WaitingNow record) => new(record, Now.AddHours(-3));
 
     [Fact]
     public void A_record_that_no_longer_waits_is_solved_and_nobody_is_told()
@@ -92,7 +92,7 @@ public sealed class ComparisonTests
     [Fact]
     public void A_failed_answer_does_not_hold_back_the_kinds_of_the_others()
     {
-        Matter transfer = Told(new(Transfer, Guid.NewGuid(), "ت-5", [Receive]));
+        Matter transfer = Told(new(Transfer, Guid.NewGuid(), "ت-5", new([Receive])));
         Matter rice = Told(Low("أرز"));
 
         Changes changes = Comparison.Compare([transfer, rice], [Answered([LowStock], Low("زيت"))], [Person(Keeper, Order)], Now);
@@ -123,7 +123,7 @@ public sealed class ComparisonTests
         Assert.Single(Assert.Single(changes.Sent).Matters);
     }
 
-    private static WaitingNow Low(string nameAr) => new(LowStock, Guid.NewGuid(), nameAr, [Order]);
+    private static WaitingNow Low(string nameAr) => new(LowStock, Guid.NewGuid(), nameAr, new([Order]));
 
     private static Answer Answered(int[] kinds, params WaitingNow[] records) => new(kinds, records);
 

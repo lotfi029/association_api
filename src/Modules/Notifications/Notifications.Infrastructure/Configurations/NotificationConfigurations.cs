@@ -12,6 +12,15 @@ internal sealed class MatterConfiguration : IEntityTypeConfiguration<Matter>
         builder.HasKey(m => m.Id);
         builder.Property(m => m.Id).ValueGeneratedNever();
         builder.Property(m => m.NameAr).IsRequired().UseCollation("ar_eg_icu");
+        builder.ComplexProperty(m => m.Who, who =>
+        {
+            who.Property(w => w.AnyOf).HasColumnName(nameof(WhoMayAct.AnyOf));
+            who.Property(w => w.AllOf).HasColumnName(nameof(WhoMayAct.AllOf));
+            who.Property(w => w.OnlyEmployeeId).HasColumnName(nameof(WhoMayAct.OnlyEmployeeId));
+            who.Property(w => w.FundId).HasColumnName(nameof(WhoMayAct.FundId));
+            who.Property(w => w.AllFunds).HasColumnName(nameof(WhoMayAct.AllFunds));
+            who.Property(w => w.DepartmentId).HasColumnName(nameof(WhoMayAct.DepartmentId));
+        });
 
         // One open matter for a record; once it is solved the record can wait again.
         builder.HasIndex(m => new { m.Kind, m.RecordId }).IsUnique().HasFilter("\"SolvedAtUtc\" IS NULL");

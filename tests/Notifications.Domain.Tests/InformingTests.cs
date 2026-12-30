@@ -44,5 +44,5 @@ public sealed class InformingTests
         Assert.Equal("PO-2", Assert.Single(Assert.Single(next.Sent).Matters).Matter.NameAr);
     }
 
-    private static WaitingNow Receipt(string nameAr) => new(OrderReceived, Guid.NewGuid(), nameAr, []) { OnlyEmployeeId = Maker.EmployeeId };
+    private static WaitingNow Receipt(string nameAr) => new(OrderReceived, Guid.NewGuid(), nameAr, new([]) { OnlyEmployeeId = Maker.EmployeeId });
 }

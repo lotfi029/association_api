@@ -8,7 +8,7 @@ public sealed class ComeBackTests
     private const string Order = "Inventory.PurchaseOrders.Manage";
 
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 9, 0, 0, TimeSpan.Zero);
-    private static readonly WaitingNow Rice = new(LowStock, Guid.NewGuid(), "أرز", [Order]);
+    private static readonly WaitingNow Rice = new(LowStock, Guid.NewGuid(), "أرز", new([Order]));
     private static readonly Receiver Keeper = new(Guid.NewGuid(), new HashSet<string> { Order });
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class ComeBackTests
     [Fact]
     public void Nothing_reopens_beside_a_matter_that_is_open()
     {
-        Matter open = new(Rice.Kind, Rice.RecordId, Rice.NameAr, Rice.AnyOf, Now.AddHours(-1));
+        Matter open = new(Rice, Now.AddHours(-1));
 
         Changes changes = Comparison.Compare([SolvedAt(Now.AddHours(-2)), open], [Waits(Rice)], [Keeper], Now);
 
@@ -75,7 +75,7 @@ public sealed class ComeBackTests
 
     private static Matter SolvedAt(DateTimeOffset atUtc)
     {
-        Matter matter = new(Rice.Kind, Rice.RecordId, Rice.NameAr, Rice.AnyOf, atUtc.AddHours(-3));
+        Matter matter = new(Rice, atUtc.AddHours(-3));
         matter.Solve(atUtc);
         return matter;
     }

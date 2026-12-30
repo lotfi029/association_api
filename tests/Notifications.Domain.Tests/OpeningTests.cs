@@ -129,7 +129,7 @@ public sealed class OpeningTests
         .OrderBy(n => n.Stage)
         .Select(n => (n.Stage, n.Days, string.Join(' ', n.Matters.Select(l => l.Matter.NameAr).Order(StringComparer.Ordinal))));
 
-    private static WaitingNow Record(int kind, string nameAr) => new(kind, Guid.NewGuid(), nameAr, [Act]);
+    private static WaitingNow Record(int kind, string nameAr) => new(kind, Guid.NewGuid(), nameAr, new([Act]));
 
     private static Matter Told(WaitingNow record) => new(record, Now.AddDays(-3));
 
