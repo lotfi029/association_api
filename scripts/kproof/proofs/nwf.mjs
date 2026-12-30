@@ -102,6 +102,8 @@
 //      aid is listed; a cancelled return is not; paging, 403, 404 (sponsorships: spn3 7)
 //  76  the family's lending routes without Members.Health: a device lent for a medical need is absent from the lists and their totals,
 //      the summary, events, counts, pledges, CSV and statement, also when only its need says it is health data; an ordinary one stays
+//  77  the families list: the next need's tags and missing = the need's own read at the reader's own step («غير متاح», «قيد الشراء», a waiting
+//      Draft, missing data); a medical need's are nowhere without Members.Health
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
@@ -2332,6 +2334,59 @@ export default async function nwf(f) {
     }, [204]);
     eq(`${before.join(' / ')} -> ${await lists(admin)} / ${await lists(reader)}`, '3 8 / 1 3 -> 4 9 / 1 3', 'a merged-in medical device: with health one more lending and event, without it none');
     ok(!(await types(reader)).text.includes(numberOf(goneLoan)), 'without health, its old event names nothing');
+  });
+
+  await s.proof('77', 'the families list says why a need waits at the reader\'s own step: tags and missing equal the need\'s own read; nothing of a medical need without health', async () => {
+    const row = async (fam, token = admin) => {
+      const familyNumber = sql1(`select "FamilyNumber" from ben."Families" where "Id"='${fam.id}'`);
+      return (await api('GET', `/api/families?withNow=true&searchText=${familyNumber}`, token)).find((x) => x.id === fam.id);
+    };
+    const says = async (fam, need, tags, missing, label, token = admin) => {
+      const next = (await row(fam, token)).nextNeed;
+      eq(`${next?.id} ${next?.turn}`, `${need.id} Step`, `${label}: the family's next need, at the reader's own step`);
+      const own = (await read(need.id, token)).need;
+      eq(JSON.stringify([own.tags, own.missing]), JSON.stringify([tags, missing]), `${label}: the need's own read`);
+      eq(JSON.stringify([next.tags, next.missing]), JSON.stringify([tags, missing]), `${label}: the list says the same`);
+    };
+    const [full, none, drug] = [await f.product('NWF77 متاح'), await f.product('NWF77 بلا رصيد'), await f.product('NWF77 دواء')];
+    await f.receipt(f.ids.main, [[full, 5, 10]]);
+    const at = { quantity: 1, warehouseId: f.ids.main };
+    const noCategory = async (fam) => {
+      const need = await moneyNeed(fam.id, 14);
+      sql(`update ben."Needs" set "ExpenseCategoryId"=null where "Id"='${need.id}'`);
+      return need;
+    };
+
+    const stock = await makeFamily('خطوتي شراء');
+    const short = await issueNeed(stock.id, none, at);
+    await says(stock, short, ['Unavailable'], [], '«غير متاح»');
+    await press('buy', [short.id]);
+    await says(stock, short, ['Unavailable', 'Buying'], [], '«قيد الشراء»');
+
+    const draft = await makeFamily('خطوتي إكمال');
+    const waiting = await issueNeed(draft.id, full, at);
+    const drafter = await caller('nwfstepdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
+    eq((await press('issue', [waiting.id], drafter)).made[0]?.status, 'Draft', 'a Draft issue waits');
+    await says(draft, waiting, ['AwaitingCompletion'], [], '«المستند ينتظر الإكمال»');
+
+    const data = await makeFamily('خطوتي بيانات');
+    await says(data, await noCategory(data), ['Incomplete'], ['بند المصروف'], '«ينقصه: بند المصروف»');
+
+    // The medical need is the urgent one: with health it comes first; without, the list says nothing of it, then only the ordinary one.
+    const ill = await makeFamily('خطوتي طبي');
+    const hidden = await create(ill.id, { beneficiaryId: ill.head.id, categoryId: leaf.medical, itemId: drug, priority: 'Urgent', ...at });
+    const reader = await caller('nwfstepread', ['Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Update']);
+    const silent = async (label) => {
+      const text = JSON.stringify(await row(ill, reader));
+      ok([hidden.id, hidden.number, 'NWF77 دواء', 'Unavailable'].every((x) => !text.includes(x)), `without health, ${label}: the row tells nothing of the medical need`);
+    };
+    await says(ill, hidden, ['Unavailable'], [], 'with health, the medical need');
+    eq((await row(ill, reader)).nextNeed ?? null, null, 'without health: no next need, so no tags and no missing');
+    await silent('alone');
+    const ordinary = await noCategory(ill);
+    await says(ill, hidden, ['Unavailable'], [], 'with health, still the urgent medical need');
+    await says(ill, ordinary, ['Incomplete'], ['بند المصروف'], 'without health, the ordinary need', reader);
+    await silent('beside an ordinary need');
   });
   return s.results;
 }

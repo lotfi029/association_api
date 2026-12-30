@@ -28,8 +28,11 @@ public sealed record FamilySummary(
     FamilyNextNeed? NextNeed = null, DateOnly? LastAidOn = null);
 
 /// <summary>«ما تنتظره الآن»: the open need to look at first - the caller's turn before others', then the urgent, then the oldest.
-/// <see cref="Turn"/> and <see cref="WaitsFor"/> are the needs page's own (<c>NeedTurnNames</c>). A hidden medical need is never it.</summary>
-public sealed record FamilyNextNeed(Guid Id, string Number, string TitleAr, string Kind, string Turn, string? WaitsFor);
+/// <see cref="Turn"/> and <see cref="WaitsFor"/> are the needs page's own (<c>NeedTurnNames</c>), <see cref="Tags"/> and <see cref="Missing"/> the need's own read's
+/// (<c>NeedDto</c>: why it waits). A hidden medical need is never it.</summary>
+public sealed record FamilyNextNeed(
+    Guid Id, string Number, string TitleAr, string Kind, string Turn, string? WaitsFor,
+    IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Missing = null);
 
 public sealed record CaseTypeRef(Guid Id, string NameAr);
 
