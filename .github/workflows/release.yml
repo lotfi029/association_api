@@ -135,7 +135,7 @@ jobs:
             runners: ntf ntfset ntfrcv
           # the kinds of each module: who is told, the text, the record it opens, and «تم»
           - group: notification-kinds
-            runners: ntfinv ntffin ntfkm ntfspn ntffam
+            runners: ntfinv ntffin ntfkm ntfspn ntffam ntfemp
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web
@@ -249,6 +249,14 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
+      # Only the one script, and no token left on the disk.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/deploy-ssh.sh
+          sparse-checkout-cone-mode: false
+
+      # The script tries again by itself when nothing was started on the server; it says why, or why not, in the log.
       - name: Deploy to the VPS
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -259,5 +267,4 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
-            "deploy@$VPS_HOST" "api ${{ github.sha }}"
+          bash scripts/deploy-ssh.sh api ${{ github.sha }}
