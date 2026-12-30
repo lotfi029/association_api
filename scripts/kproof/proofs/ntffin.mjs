@@ -11,7 +11,7 @@
 //    9  32: an account not checked reaches who may check it with every fund, and is done when it is counted
 //   10  32: its texts for 2, 5 and 11, and its days are the finance setting that the home and the accounts list follow
 //   11  two people with different funds have different numbers and records; a fund taken from a person hides its records
-//   12  the same for the loans and the automatic documents; a document moved to another fund is told to that fund's people
+//   12  the same for the loans and the automatic documents; a document moved to another fund leaves the people of the old one
 //
 // Several matters in one check: `atOnce` holds the check back by its own lock while they are made.
 import { api, DB, dayOffset, eq, ok, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
@@ -32,6 +32,8 @@ const F = '/api/finance/funds';
 const L = '/api/finance/loans';
 const R = '/api/finance/reconciliations';
 const LOCK = 0x4e5446; // NotificationCheck
+
+const times = (count, make) => Promise.all(Array.from({ length: count }, make));
 
 /** A date some months later, on the last day of a shorter month: as the installments are laid. */
 const plusMonths = (date, months) => {
@@ -194,18 +196,19 @@ export default async function ntffin(f) {
   let lending;
   /** A loan whose first installment is due on one of these days from today, the first that a loan can have, and the next a month later. */
   const lend = async (name, ...days) => {
-    lending ??= await (async () => ({
+    lending ??= (async () => ({
       ...(await setup(f, admin, 'NTF')), product: await product(f, admin, { name: 'قرض الإشعارات', amount: 1200, rate: 0, months: 12 }),
     }))();
-    made += 1;
+    const where = await lending;
+    const n = (made += 1); // several are made side by side
     const execution = days.map((n) => ({ due: dayOffset(n), from: plusMonths(dayOffset(n), -1) })).find((d) => plusMonths(d.from, 1) === d.due);
-    const { id: borrowerId } = await borrower(f, admin, { ...lending, name: `${name} ${made}` });
+    const { id: borrowerId } = await borrower(f, admin, { ...where, name: `${name} ${n}` });
     const id = (await api('POST', `${L}/opening`, admin, {
-      borrowerId, newBorrower: null, productId: lending.product, projectId: lending.project, registrationDate: execution.from, executionDateOverride: execution.from,
+      borrowerId, newBorrower: null, productId: where.product, projectId: where.project, registrationDate: execution.from, executionDateOverride: execution.from,
       guarantor: null, notes: 'KPROOF', collectedToDate: 0, asOfDate: today(),
     }, [201])).id;
     await api('POST', `${L}/${id}/activate`, admin, undefined, [200, 204]);
-    return { id, nameAr: `KPROOF-${name} ${made} ${tag}` };
+    return { id, nameAr: `KPROOF-${name} ${n} ${tag}` };
   };
   /** Time passes over a loan: its first installment is due on one of these days from today now, as if it had always been. */
   const nowDue = (loan, ...days) => {
@@ -267,12 +270,7 @@ export default async function ntffin(f) {
     ]) {
       await morning(INSTALLMENT);
       const reader = await officerOf('ntffreader');
-      const loans = { near: [], late: [], far: [] };
-      for (let i = 0; i < count; i += 1) {
-        loans.near.push(await lend('قريب', ...NEAR));
-        loans.late.push(await lend('متأخر', ...LATE));
-      }
-      loans.far.push(await lend('بعيد', 7, 6, 5, 4));
+      const loans = { near: await times(count, () => lend('قريب', ...NEAR)), late: await times(count, () => lend('متأخر', ...LATE)), far: [await lend('بعيد', 7, 6, 5, 4)] };
       await morning(INSTALLMENT);
       eq((await mine(reader.token, INSTALLMENT)).map((n) => `${n.titleAr} ${n.isLate}`).sort().join(' / '), [`${near} false`, `${late} true`].sort().join(' / '), `${count}: one each`);
       const page = new Map((await api('GET', `${L}?lifecycle=Active`, reader.token)).map((l) => [l.id, `${l.figures.dueSoon} ${l.figures.late}`]));
@@ -310,7 +308,7 @@ export default async function ntffin(f) {
     for (const [count, title] of [[2, 'موعد متابعة مستفيدين اليوم'], [5, 'موعد متابعة 5 مستفيدين اليوم'], [11, 'موعد متابعة 11 مستفيدًا اليوم']]) {
       const officer = await officerOf('ntffreader');
       await morning(FOLLOW_UP);
-      for (let i = 0; i < count; i += 1) await contact(officer, await lend('متابعة', 20, 19, 18, 17), today());
+      await times(count, async () => contact(officer, await lend('متابعة', 20, 19, 18, 17), today()));
       await morning(FOLLOW_UP);
       eq((await mine(officer.token, FOLLOW_UP)).map((n) => n.titleAr).join(), title, `${count}: one`);
     }
@@ -319,9 +317,9 @@ export default async function ntffin(f) {
   // ---------------- 32 ----------------
   /** An account opened this many days ago, that nobody has checked. */
   const unchecked = async (days, type = 'Cash') => {
-    made += 1;
-    const nameAr = `KPROOF-حساب بلا مراجعة ${tag}-${made}`;
-    return { id: await createAccount(admin, { nameAr, type, fundId: null, date: dayOffset(-days), ...(type === 'Bank' ? { accountNumber: `NTF-${tag}-${made}` } : {}) }), nameAr };
+    const n = (made += 1);
+    const nameAr = `KPROOF-حساب بلا مراجعة ${tag}-${n}`;
+    return { id: await createAccount(admin, { nameAr, type, fundId: null, date: dayOffset(-days), ...(type === 'Bank' ? { accountNumber: `NTF-${tag}-${n}` } : {}) }), nameAr };
   };
 
   await s.proof(9, '32: an account not checked for 30 days reaches who has every fund and may check it; done when it is counted', async () => {
@@ -349,7 +347,7 @@ export default async function ntffin(f) {
     for (const [count, title] of [[2, 'حسابان بلا مراجعة منذ 30 يومًا'], [5, '5 حسابات بلا مراجعة منذ 30 يومًا'], [11, '11 حسابًا بلا مراجعة منذ 30 يومًا']]) {
       await morning(UNCHECKED);
       const reader = await newUser(admin, 'ntffreader', ['Accountant']);
-      for (let i = 0; i < count; i += 1) await unchecked(31);
+      await times(count, () => unchecked(31));
       await morning(UNCHECKED);
       eq((await mine(reader.token, UNCHECKED)).map((n) => n.titleAr).join(), title, `${count}: one`);
     }
@@ -359,7 +357,7 @@ export default async function ntffin(f) {
     for (const value of ['0', '366', 'x']) await expectError('PUT', `/api/finance/settings/${DAYS}`, admin, { value }, 400);
     const reader = await newUser(admin, 'ntffreader', ['Accountant']);
     const [ten, eleven] = [await unchecked(10), await unchecked(11)];
-    const home = async () => (await api('GET', '/api/finance/dashboard', admin)).staleAccounts.map((a) => a.id);
+    const home = async () => (await api('GET', '/api/finance/dashboard', admin)).accountsNotReconciled.map((a) => a.accountId);
     ok(!(await home()).includes(eleven.id), 'the home: not yet');
     try {
       await setSetting(admin, DAYS, '10');
@@ -414,16 +412,19 @@ export default async function ntffin(f) {
     const loan = await lend('مقترض الصندوق', ...NEAR);
     await morning(INSTALLMENT);
     eq(`${(await told(officer, INSTALLMENT, loan.nameAr)).length} ${(await mine(none.token, INSTALLMENT)).length} ${(await mine(outside.token, INSTALLMENT)).length}`, '1 0 0', 'the fund of the loan');
+    const first = await receiptEntry();
+    const inside = await limitedTo('ntffa', 'Accountant', { id: (await txn(admin, first.id)).fundId });
     const entry = await receiptEntry();
-    await isTold({ token: fm }, ENTRY, entry.number);
+    await isTold(inside, ENTRY, entry.number);
     eq((await mine(outside.token, ENTRY)).length, 0, 'a document of another fund');
     const d = await txn(admin, entry.id);
     await api('PUT', `${T}/${entry.id}`, admin, {
       date: d.date, amount: d.amount, accountId: null, fundId: other.id, categoryId: d.categoryId, paymentMethod: null, sourceSupplierId: null, sourceText: null,
       payeeSupplierId: d.payeeSupplierId, payeeFamilyId: null, payeeText: d.payeeText, reference: d.reference, notes: d.notes, fromAccountId: null, toAccountId: null }, [204]);
     await check();
-    eq((await mine(outside.token, ENTRY)).length, 1, 'moved to their fund');
-    await cancelEntry(entry);
+    eq((await told(inside, ENTRY, entry.number)).length, 0, 'moved to another fund: it leaves the people of the old one');
+    eq((await told({ token: fm }, ENTRY, entry.number)).length, 1, 'and stays with who has both');
+    for (const each of [first, entry]) await cancelEntry(each);
   });
 
   return s.results;

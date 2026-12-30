@@ -44,6 +44,7 @@ internal sealed class InstallmentWaiting(FinanceDbContext db, INotificationDays 
                    FinanceKinds.Installment, ids[due.SeqNo], row.FullName, [FinancePermissions.Loans.Collect], due.DueDate,
                    due.IsLate ? WaitingStage.Late : WaitingStage.Before, due.IsLate ? null : soonDays)
                {
+                   OpensId = row.Loan.Id,
                    FundId = row.Loan.FundId,
                },
         ];
