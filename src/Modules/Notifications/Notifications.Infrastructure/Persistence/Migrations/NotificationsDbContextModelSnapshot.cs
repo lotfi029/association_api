@@ -295,12 +295,12 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                             .HasColumnType("boolean")
                             .HasColumnName("AllFunds");
 
-                        b1.Property<string[]>("AllOf")
+                        b1.PrimitiveCollection<string[]>("AllOf")
                             .IsRequired()
                             .HasColumnType("text[]")
                             .HasColumnName("AllOf");
 
-                        b1.Property<string[]>("AnyOf")
+                        b1.PrimitiveCollection<string[]>("AnyOf")
                             .IsRequired()
                             .HasColumnType("text[]")
                             .HasColumnName("AnyOf");

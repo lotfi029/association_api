@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Notifications.Infrastructure;
+
 namespace Notifications.Domain.Tests;
 
 /// <summary>Who may act, more narrowly than by a permission (association_docs#297): each condition that is set must hold as well.</summary>
@@ -128,6 +131,18 @@ public sealed class WhoMayActTests
         Changes inTheMorning = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, reader], Now, [Holding(old, told)]);
         Assert.Equal(reader.EmployeeId, Assert.Single(inTheMorning.Sent).EmployeeId);
         Assert.Same(told, Assert.Single(inTheMorning.NewPeopleTold));
+    }
+
+    /// <summary>The list of a person's notifications asks the database the same question; what it can't translate fails there alone.</summary>
+    [Fact]
+    public void The_database_can_answer_who_may_act()
+    {
+        using NotificationsDbContext db = new(new DbContextOptionsBuilder<NotificationsDbContext>().UseNpgsql("Host=none").Options);
+        Receiver person = Person(See) with { Funds = Only(Guid.NewGuid()), Departments = Only(Guid.NewGuid()) };
+
+        string sql = db.Matters.Where(person.MayActOn()).ToQueryString();
+
+        Assert.All(typeof(WhoMayAct).GetProperties(), part => Assert.Contains($"\"{part.Name}\"", sql, StringComparison.Ordinal));
     }
 
     private static WaitingNow In(Guid fund) => Record with { Who = SeeOnly with { FundId = fund } };
