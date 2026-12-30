@@ -57,9 +57,12 @@ internal sealed class UpdateExceptionNoticeHandler(HrDbContext db, ICurrentUser 
     }
 }
 
-/// <summary>The number of kind 37.</summary>
+/// <summary>The number of kind 37 and of 40, the employee's own copy of it.</summary>
 internal sealed class ExceptionNoticeNumber(HrDbContext db) : IKindNumbers
 {
-    public async Task<IReadOnlyDictionary<int, int>> GetAsync(CancellationToken ct = default) =>
-        new Dictionary<int, int> { [EmployeeKinds.ExceptionEnding] = await ExpiringSoon.NoticeDaysAsync(db, ct) };
+    public async Task<IReadOnlyDictionary<int, int>> GetAsync(CancellationToken ct = default)
+    {
+        int days = await ExpiringSoon.NoticeDaysAsync(db, ct);
+        return new Dictionary<int, int> { [EmployeeKinds.ExceptionEnding] = days, [EmployeeKinds.OwnExceptionEnding] = days };
+    }
 }

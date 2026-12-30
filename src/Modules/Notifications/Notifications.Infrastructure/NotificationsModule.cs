@@ -11,6 +11,7 @@ using Notifications.Contracts.Days;
 using Notifications.Infrastructure.Access;
 using Notifications.Infrastructure.Check;
 using Notifications.Infrastructure.Days;
+using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Infrastructure;
 
@@ -32,6 +33,7 @@ internal sealed class NotificationsModule : IModule
         services.AddSingleton<IPermissionSource, NotificationsPermissionSource>();
         services.AddScoped<NotificationDays>();
         services.AddScoped<INotificationDays>(sp => sp.GetRequiredService<NotificationDays>());
+        services.AddScoped<PeopleReach>();
         services.AddScoped<NotificationCheck>();
         services.AddScoped<DailyDeletion>();
         services.AddSingleton(typeof(IKindRules), Assembly.Load("Notifications.Application").GetType("Notifications.Application.Kinds.KindRules", throwOnError: true)!);

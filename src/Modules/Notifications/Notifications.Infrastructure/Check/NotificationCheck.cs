@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Notifications.Contracts.Waiting;
 using Notifications.Domain;
+using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Infrastructure.Check;
 
@@ -16,6 +17,8 @@ internal sealed class NotificationCheck(
     NotificationsDbContext db,
     IEnumerable<IWaitingSource> sources,
     IEmployeeAccessReader access,
+    PeopleReach reach,
+    IKindRules kinds,
     DailyDeletion deletion,
     TimeProvider timeProvider,
     IOptions<NotificationOptions> options,
@@ -52,12 +55,22 @@ internal sealed class NotificationCheck(
         DateTime localNow = OrganizationCalendar.ToLocalTime(now);
         Dictionary<int, Morning> mornings = await db.Mornings.ToDictionaryAsync(m => m.Kind, ct);
         bool IsDue(int kind) => Morning.IsDue(mornings.GetValueOrDefault(kind)?.ToldOn, localNow, options.Value.MorningHour);
-        IReadOnlyList<Answer> answers = await AskAsync(IsDue, ct);
+        HashSet<int> started = [.. await db.KindStarts.Select(s => s.Kind).ToListAsync(ct)];
+        List<Answer> answers = await AskAsync(IsDue, started, ct);
         DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
         List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
+        List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
+        IReadOnlyDictionary<Guid, Reached> funds =
+            await ReachAsync(answers, r => r.FundId is not null || r.AllFunds, "funds", ids => reach.FundsAsync(ids, ct), people, ct);
+        IReadOnlyDictionary<Guid, Reached> departments =
+            await ReachAsync(answers, r => r.DepartmentId is not null, "departments", ids => reach.DepartmentsAsync(ids, ct), people, ct);
         List<Receiver> receivers =
         [
-            .. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor).Select(p => new Receiver(p.EmployeeId, p.Permissions)),
+            .. people.Select(p => new Receiver(p.EmployeeId, p.Permissions)
+            {
+                Funds = funds.GetValueOrDefault(p.EmployeeId, Reached.Nothing),
+                Departments = departments.GetValueOrDefault(p.EmployeeId, Reached.Nothing),
+            }),
         ];
 
         Guid[] moving = [.. Comparison.Moving(known, answers, now).Select(m => m.Matter.Id)];
@@ -66,7 +79,7 @@ internal sealed class NotificationCheck(
             : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => moving.Contains(l.MatterId))).ToListAsync(ct);
 
         HashSet<(Guid, int)> turnedOff = [.. (await db.KindsOff.Select(k => new { k.EmployeeId, k.Kind }).ToListAsync(ct)).Select(k => (k.EmployeeId, k.Kind))];
-        Changes changes = Comparison.Compare(known, answers, receivers, now, earlier, turnedOff);
+        Changes changes = Comparison.Compare(known, answers, receivers, now, earlier, kinds.OneEach, turnedOff);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);
@@ -75,6 +88,11 @@ internal sealed class NotificationCheck(
         foreach ((Matter matter, Stage stage) in changes.Moved)
         {
             matter.MoveTo(stage);
+        }
+
+        foreach ((Matter matter, WaitingNow record) in changes.Reassigned)
+        {
+            matter.Reassign(record);
         }
 
         db.RemoveRange(changes.Left);
@@ -104,13 +122,38 @@ internal sealed class NotificationCheck(
             }
         }
 
+        db.KindStarts.AddRange(answers.SelectMany(a => a.History ?? []).Select(kind => new KindStart(kind, now)));
+
         await deletion.RunAsync(state, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return null;
     }
 
-    private async Task<IReadOnlyList<Answer>> AskAsync(Func<int, bool> isDue, CancellationToken ct)
+    /// <summary>What people reach, asked only when a record is told by it. When it is not answered, the answers that need it count as
+    /// failed: a record that is told to nobody now is news to nobody later.</summary>
+    private async Task<IReadOnlyDictionary<Guid, Reached>> ReachAsync(
+        List<Answer> answers, Func<WaitingNow, bool> needsIt, string what, Func<Guid[], Task<IReadOnlyDictionary<Guid, Reached>>> ask,
+        IEnumerable<EmployeeAccess> people, CancellationToken ct)
+    {
+        if (answers.Exists(a => a.Records.Any(needsIt)))
+        {
+            try
+            {
+                return await ask([.. people.Select(p => p.EmployeeId)]);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                int[] waiting = [.. answers.Where(a => a.Records.Any(needsIt)).SelectMany(a => a.Kinds)];
+                logger.LogError(ex, "Which {What} people reach was not answered; the kinds {Kinds} stay as they are", what, waiting);
+                answers.RemoveAll(a => a.Records.Any(needsIt));
+            }
+        }
+
+        return new Dictionary<Guid, Reached>();
+    }
+
+    private async Task<List<Answer>> AskAsync(Func<int, bool> isDue, HashSet<int> started, CancellationToken ct)
     {
         List<Answer> answers = [];
         foreach (IWaitingSource source in sources)
@@ -120,8 +163,9 @@ internal sealed class NotificationCheck(
                 IReadOnlyList<WaitingRecord> records = await source.GetAsync(ct);
                 answers.Add(new Answer(
                     source.Kinds,
-                    [.. records.Select(r => new WaitingNow(r.Kind, r.RecordId, r.NameAr, r.AnyOf, r.Date, (Stage)r.Stage, r.Days))],
-                    Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null));
+                    [.. records.Select(ToWaitingNow)],
+                    Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null,
+                    History: source.StartsWithHistory ? [.. source.Kinds.Where(kind => !started.Contains(kind))] : null));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -131,4 +175,15 @@ internal sealed class NotificationCheck(
 
         return answers;
     }
+
+    private static WaitingNow ToWaitingNow(WaitingRecord r) => new(r.Kind, r.RecordId, r.NameAr, r.AnyOf, r.Date, (Stage)r.Stage, r.Days)
+    {
+        OpensId = r.OpensId,
+        Text = r.Text,
+        AllOf = r.AllOf,
+        OnlyEmployeeId = r.OnlyEmployeeId,
+        FundId = r.FundId,
+        AllFunds = r.AllFunds,
+        DepartmentId = r.DepartmentId,
+    };
 }

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Notifications.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(NotificationsDbContext))]
-[Migration("20261230131732_NotificationsSettings")]
-partial class _20261230131732_NotificationsSettings
+[Migration("20261230133650_NotificationsWhoMayAct")]
+partial class _20261230133650_NotificationsWhoMayAct
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -201,30 +201,17 @@ partial class _20261230131732_NotificationsSettings
                 b.ToTable("CheckState", "ntf");
             });
 
-        modelBuilder.Entity("Notifications.Domain.KindDays", b =>
+        modelBuilder.Entity("Notifications.Domain.KindStart", b =>
             {
                 b.Property<int>("Kind")
                     .HasColumnType("integer");
 
-                b.Property<int>("Days")
-                    .HasColumnType("integer");
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Kind");
 
-                b.ToTable("Days", "ntf");
-            });
-
-        modelBuilder.Entity("Notifications.Domain.KindOff", b =>
-            {
-                b.Property<Guid>("EmployeeId")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("Kind")
-                    .HasColumnType("integer");
-
-                b.HasKey("EmployeeId", "Kind");
-
-                b.ToTable("KindsOff", "ntf");
+                b.ToTable("KindStarts", "ntf");
             });
 
         modelBuilder.Entity("Notifications.Domain.Matter", b =>
@@ -232,12 +219,25 @@ partial class _20261230131732_NotificationsSettings
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<bool>("AllFunds")
+                    .HasColumnType("boolean");
+
+                b.PrimitiveCollection<string[]>("AllOf")
+                    .IsRequired()
+                    .HasColumnType("text[]");
+
                 b.PrimitiveCollection<string[]>("AnyOf")
                     .IsRequired()
                     .HasColumnType("text[]");
 
                 b.Property<DateOnly?>("Date")
                     .HasColumnType("date");
+
+                b.Property<Guid?>("DepartmentId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("FundId")
+                    .HasColumnType("uuid");
 
                 b.Property<int>("Kind")
                     .HasColumnType("integer");
@@ -247,8 +247,14 @@ partial class _20261230131732_NotificationsSettings
                     .HasColumnType("text")
                     .UseCollation("ar_eg_icu");
 
+                b.Property<Guid?>("OnlyEmployeeId")
+                    .HasColumnType("uuid");
+
                 b.Property<DateTimeOffset>("OpenedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("OpensId")
+                    .HasColumnType("uuid");
 
                 b.Property<Guid>("RecordId")
                     .HasColumnType("uuid");
@@ -302,6 +308,9 @@ partial class _20261230131732_NotificationsSettings
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<int>("Stage")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Text")
                     .HasColumnType("integer");
 
                 b.HasKey("Id");

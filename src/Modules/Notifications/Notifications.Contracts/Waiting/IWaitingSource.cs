@@ -11,6 +11,13 @@ namespace Notifications.Contracts.Waiting;
 public sealed record WaitingRecord(
     int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf, DateOnly? Date = null, WaitingStage Stage = WaitingStage.None, int? Days = null)
 {
+    /// <summary>What it opens, when that is not the record itself: a receipt opens its purchase order. The web gets this id instead.</summary>
+    public Guid? OpensId { get; init; }
+
+    /// <summary>Which of its kind's texts is said, for a kind that says one of several things (<c>KindDefinition.Texts</c>, from 0): an
+    /// order received in full, or in part. What was sent keeps the text it was sent with.</summary>
+    public int Text { get; init; }
+
     // Who may act, more narrowly (association_docs#292, "The module"). Each one that is set must hold as well as AnyOf; a person is
     // told, and may read it, only while all of them hold.
 
@@ -50,6 +57,8 @@ public enum WaitingStage
 /// set: a module adds a class, and <see cref="WaitingSourceRegistration.AddWaitingSources"/> finds it.
 /// <para>There is no signed-in person here, so the answer covers everything, and it uses the rule of the module's own page, so the
 /// two never disagree. The answer is whole: a record of <see cref="Kinds"/> that is not in it is solved.</para>
+/// <para>A kind that only informs answers what happened lately, and must leave it out again some weeks later: the reader notices
+/// nothing, and what is never left out is never deleted.</para>
 /// <para>One that throws is a failed answer: nothing changes for its <see cref="Kinds"/>, and the other sources carry on.</para>
 /// </summary>
 public interface IWaitingSource
@@ -61,6 +70,10 @@ public interface IWaitingSource
     /// (<c>Notifications:MorningHour</c>, Cairo), and what is solved does not wait for it. The answer is what waits now, at any hour;
     /// the check holds the news back. A module with both sorts of kinds has a source for each sort.</summary>
     bool IsMorning => false;
+
+    /// <summary>These kinds tell of something that happened, so what is in their first answer ever happened before they were live: nobody
+    /// is told of it. Without it the first answer is told whole, as what waits must be.</summary>
+    bool StartsWithHistory => false;
 
     Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default);
 }

@@ -50,6 +50,16 @@ internal sealed class MorningConfiguration : IEntityTypeConfiguration<Morning>
     }
 }
 
+internal sealed class KindStartConfiguration : IEntityTypeConfiguration<KindStart>
+{
+    public void Configure(EntityTypeBuilder<KindStart> builder)
+    {
+        builder.ToTable("KindStarts");
+        builder.HasKey(s => s.Kind);
+        builder.Property(s => s.Kind).ValueGeneratedNever();
+    }
+}
+
 internal sealed class KindOffConfiguration : IEntityTypeConfiguration<KindOff>
 {
     public void Configure(EntityTypeBuilder<KindOff> builder)

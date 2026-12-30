@@ -5,7 +5,8 @@ namespace Notifications.Contracts;
 /// <summary>A row of the list. <see cref="LineAr"/> names up to two records, or says how many remain once some are finished.
 /// <see cref="Total"/> is how many records it was sent with, <see cref="Remaining"/> how many of them still wait.
 /// <see cref="IsDone"/> («تم»): nothing waits in it any more, and it is never unread.
-/// <see cref="IsLate"/> («متأخر»): the day of what it was sent with has passed, and something in it still waits.</summary>
+/// <see cref="IsLate"/> («متأخر»): the day of what it was sent with has passed, and something in it still waits.
+/// <para>One that only informs is never done: all of its records remain, and it is unread until it is opened.</para></summary>
 public sealed record NotificationRow(
     Guid Id, int Kind, string Module, string TitleAr, string LineAr, DateTimeOffset SentAtUtc, bool IsUnread, bool IsDone, int Total, int Remaining,
     bool IsLate);
@@ -13,7 +14,8 @@ public sealed record NotificationRow(
 /// <summary>A page of the list, and the modules the person has notifications from (whatever the filters are).</summary>
 public sealed record NotificationList(IReadOnlyList<NotificationRow> Items, IReadOnlyList<string> Modules);
 
-/// <summary>A record that still waits. The web knows from the kind what its button opens for <see cref="RecordId"/>.</summary>
+/// <summary>A record that still waits, or one that is informed of. The web knows from the kind what it opens for
+/// <see cref="RecordId"/>.</summary>
 public sealed record NotificationRecord(Guid RecordId, string NameAr);
 
 /// <summary>One notification with the records that remain, by name.</summary>

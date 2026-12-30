@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Notifications.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261230131732_NotificationsSettings : Migration
+public partial class _20261230141935_NotificationsSettings : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
