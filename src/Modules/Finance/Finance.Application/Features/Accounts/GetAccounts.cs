@@ -44,12 +44,13 @@ internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundC
         Guid[] ids = [.. rows.Select(a => a.Id)];
         Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, ids, ct);
         Dictionary<Guid, (decimal In, decimal Out)> pending = await AccountFigures.PendingAsync(db, ids, ct);
+        int checkAfterDays = await AccountChecks.DaysAsync(db, ct);
         return Result.Success<IReadOnlyList<AccountSummary>>([.. rows.Select(a =>
         {
             (decimal pendingIn, decimal pendingOut) = pending.GetValueOrDefault(a.Id);
             return new AccountSummary(
                 a.Id, a.Number, a.NameAr, a.Type.ToString(), a.BankName, a.AccountNumber, a.Balance, a.IsActive,
-                reconciled.TryGetValue(a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut, a.IsMain);
+                reconciled.TryGetValue(a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut, a.IsMain, checkAfterDays);
         })]);
     }
 }
