@@ -18,4 +18,9 @@ public static class EmployeeKinds
 
     /// <summary>«كلمة مرورك تنتهي»; told to the employee alone; the record is the employee.</summary>
     public const int PasswordEnding = 38;
+
+    /// <summary>«قرب انتهاء استثناء في صلاحياتك»: the copy of <see cref="ExceptionEnding"/> for the employee concerned, in its own words. It only
+    /// informs them. The owner's list counts it under 37; it has a number of its own here because one record has one open matter for a
+    /// kind, and a kind is either one that waits or one that only informs. The record is the exception.</summary>
+    public const int OwnExceptionEnding = 40;
 }

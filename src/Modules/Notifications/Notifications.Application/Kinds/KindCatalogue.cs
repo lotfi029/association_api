@@ -15,10 +15,26 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
     {
     }
 
-    public string TitleAr(Notification notification, int count) => Title(count, notification.Stage, notification.Days ?? 0);
+    /// <summary>A kind that says one of several things of one record, each with its own words (<c>WaitingRecord.Text</c>). It is
+    /// <see cref="OneEach"/>: its words have no form for two.</summary>
+    public KindDefinition(int kind, string module, IReadOnlyList<string> texts)
+        : this(kind, module, _ => texts[0])
+    {
+        Texts = texts;
+        OneEach = true;
+    }
 
-    /// <summary>Nothing waits in it: it says that something happened. It is deleted 90 days after it was sent, not after «تم».</summary>
+    public IReadOnlyList<string> Texts { get; } = [];
+
+    public string TitleAr(Notification notification, int count) =>
+        Texts.ElementAtOrDefault(notification.Text) ?? Title(count, notification.Stage, notification.Days ?? 0);
+
+    /// <summary>Nothing waits in it: it says that something happened. It has no «تم», is unread until it is opened, and is deleted 90 days
+    /// after it was sent.</summary>
     public bool OnlyInforms { get; init; }
+
+    /// <summary>Never told together with others of its kind: two records in one check are two notifications.</summary>
+    public bool OneEach { get; init; }
 
     /// <summary>Who can receive the kind at all, for the list of a person's own kinds (association_docs#296): the holders of at least one of
     /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 30, 38, 39).
