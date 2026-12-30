@@ -137,9 +137,11 @@ jobs:
           - group: notification-kinds-1
             runners: ntfinv ntffin
           - group: notification-kinds-2
-            runners: ntfkm ntfspn
+            runners: ntfkm ntfkl
           - group: notification-kinds-3
             runners: ntffam ntfemp
+          - group: notification-kinds-4
+            runners: ntfspn
           # the center closed to all but «مدير النظام», then opened: it starts the stack's API again, so it runs alone and last
           - group: notification-opening
             runners: ntfopen
