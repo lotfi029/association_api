@@ -134,8 +134,12 @@ jobs:
           - group: notifications
             runners: ntf ntfset ntfrcv
           # the kinds of each module: who is told, the text, the record it opens, and «تم»
-          - group: notification-kinds
-            runners: ntfinv ntffin ntfkm ntfspn ntffam ntfemp
+          - group: notification-kinds-1
+            runners: ntfinv ntffin
+          - group: notification-kinds-2
+            runners: ntfkm ntfspn
+          - group: notification-kinds-3
+            runners: ntffam ntfemp
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web
