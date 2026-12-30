@@ -85,21 +85,54 @@ public sealed class WhoMayActTests
     }
 
     [Fact]
-    public void A_record_that_moved_to_another_fund_is_read_by_the_people_of_that_fund_and_nobody_is_told_again()
+    public void A_record_that_moved_to_another_fund_is_told_to_the_people_of_that_fund_and_not_again_to_who_was_told()
     {
-        (Guid before, Guid now) = (Guid.NewGuid(), Guid.NewGuid());
-        Matter told = new(Record with { Who = SeeOnly with { FundId = before } }, Now.AddHours(-3));
-        WaitingNow moved = Record with { Who = SeeOnly with { FundId = now } };
-        Receiver reader = Person(See) with { Funds = Only(now) };
+        (Guid before, Guid after) = (Guid.NewGuid(), Guid.NewGuid());
+        Matter told = new(In(before), Now.AddHours(-3));
+        Receiver old = Person(See) with { Funds = Only(before) };
+        Receiver every = Person(See) with { Funds = All };
+        Receiver reader = Person(See) with { Funds = Only(after) };
+        Notification[] earlier = [Holding(old, told), Holding(every, told)];
 
-        Changes changes = Comparison.Compare([told], [new Answer([Kind], [moved])], [reader], Now);
+        Changes changes = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, every, reader, Person(See)], Now, earlier);
 
-        Assert.Empty(changes.Sent);
-        Assert.Equal((told, moved.Who), Assert.Single(changes.Reassigned));
-        told.Reassign(moved.Who);
+        Notification sent = Assert.Single(changes.Sent);
+        Assert.Equal((reader.EmployeeId, told), (sent.EmployeeId, Assert.Single(sent.Matters).Matter));
+        Assert.Equal((told, In(after).Who), Assert.Single(changes.Reassigned));
+        Assert.Empty(changes.Opened);
+        Assert.Empty(changes.Emptied);
+
+        told.Reassign(In(after).Who);
+        Assert.Same(told, Assert.Single(changes.NewPeopleTold));
+        told.NewPeopleAreTold();
         Assert.True(reader.MayActOn().Compile()(told));
-        Assert.Empty(Comparison.Compare([told], [new Answer([Kind], [moved])], [reader], Now).Reassigned);
+        Changes next = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, every, reader, Person(See) with { Funds = All }], Now, [.. earlier, sent]);
+        Assert.Empty(next.Sent); // nor someone who came to that fund later
+        Assert.Empty(next.Reassigned);
     }
+
+    [Fact]
+    public void The_new_people_of_a_morning_kind_are_told_in_the_morning_and_the_old_ones_stop_reading_at_once()
+    {
+        (Guid before, Guid after) = (Guid.NewGuid(), Guid.NewGuid());
+        Matter told = new(In(before), Now.AddHours(-3));
+        Receiver old = Person(See) with { Funds = Only(before) };
+        Receiver reader = Person(See) with { Funds = Only(after) };
+
+        Changes atNoon = Comparison.Compare([told], [new Answer([Kind], [In(after)], Quiet: [Kind])], [old, reader], Now, [Holding(old, told)]);
+        Assert.Empty(atNoon.Sent);
+        Assert.Empty(atNoon.NewPeopleTold);
+        told.Reassign(Assert.Single(atNoon.Reassigned).Who);
+        Assert.False(old.MayActOn().Compile()(told));
+
+        Changes inTheMorning = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, reader], Now, [Holding(old, told)]);
+        Assert.Equal(reader.EmployeeId, Assert.Single(inTheMorning.Sent).EmployeeId);
+        Assert.Same(told, Assert.Single(inTheMorning.NewPeopleTold));
+    }
+
+    private static WaitingNow In(Guid fund) => Record with { Who = SeeOnly with { FundId = fund } };
+
+    private static Notification Holding(Receiver who, Matter matter) => new(who.EmployeeId, Kind, [matter], Now.AddHours(-3));
 
     [Fact]
     public void Each_part_of_who_may_act_counts_when_two_are_compared()

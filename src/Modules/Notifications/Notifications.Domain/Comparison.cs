@@ -18,11 +18,12 @@ internal sealed record Answer(
 
 /// <summary>What a check has to write. <paramref name="Moved"/> reached a later stage, and <paramref name="Emptied"/> are the notifications
 /// of the earlier stage that hold nothing any more: they go. <paramref name="Left"/> is what the others of that stage no longer hold.
-/// <paramref name="Reassigned"/> wait still, for other people than before: they read it from now on, and nobody is told again.</summary>
+/// <paramref name="Reassigned"/> wait still, for other people than before, who read it from now on. For the new ones it came from then on, so
+/// who of them has no notification of it is told, now or in the kind's next morning (<paramref name="NewPeopleTold"/>).</summary>
 internal sealed record Changes(
     IReadOnlyList<Matter> Opened, IReadOnlyList<Matter> Reopened, IReadOnlyList<Matter> Solved, IReadOnlyList<Notification> Sent,
     IReadOnlyList<(Matter Matter, Stage Stage)> Moved, IReadOnlyList<Notification> Emptied, IReadOnlyList<NotificationMatter> Left,
-    IReadOnlyList<(Matter Matter, WhoMayAct Who)> Reassigned);
+    IReadOnlyList<(Matter Matter, WhoMayAct Who)> Reassigned, IReadOnlyList<Matter> NewPeopleTold);
 
 /// <summary>The heart of the check: what was told, against what waits now. No database, no clock and nothing changed here.
 /// <para>A source that failed is left out of the answers, so its kinds are in none of them and stay as they are.</para></summary>
@@ -60,6 +61,9 @@ internal static class Comparison
         HashSet<Guid> movedIds = [.. moved.Select(m => m.Matter.Id)];
         // What moved is told to everyone who may act anyway.
         List<Matter> caughtUp = [.. CatchingUp(known, answers, now).Where(m => !movedIds.Contains(m.Id))];
+        // By who may act from now on, which the matters that waited already do not say yet.
+        var asItIsNow = moved.Select(m => m.Matter).Concat(caughtUp)
+            .ToDictionary(m => m.Id, m => new Matter(waiting[(m.Kind, m.RecordId)], now));
         HashSet<(Guid EmployeeId, Guid MatterId)> has = [.. earlier.SelectMany(n => n.Matters, (n, l) => (n.EmployeeId, l.MatterId))];
         // Who was told of the earlier stage is told of the later one even if they may not act now: it is there when they may again.
         HashSet<(Guid EmployeeId, Guid MatterId)> toldEarlier = [.. has.Where(h => movedIds.Contains(h.MatterId))];
@@ -72,7 +76,7 @@ internal static class Comparison
                from news in opened.Where(m => !history.Contains(m.Kind)).Select(m => (Matter: m, m.Stage)).Concat(moved)
                    .Concat(caughtUp.Where(m => !has.Contains((receiver.EmployeeId, m.Id))).Select(m => (Matter: m, m.Stage)))
                    .Where(n => turnedOff?.Contains((receiver.EmployeeId, n.Matter.Kind)) != true)
-                   .Where(n => mayActOn(n.Matter) || toldEarlier.Contains((receiver.EmployeeId, n.Matter.Id)))
+                   .Where(n => mayActOn(asItIsNow.GetValueOrDefault(n.Matter.Id, n.Matter)) || toldEarlier.Contains((receiver.EmployeeId, n.Matter.Id)))
                    .GroupBy(n => (n.Matter.Kind, n.Stage, Alone: oneEach?.Contains(n.Matter.Kind) == true ? n.Matter.Id : (Guid?)null))
                let first = waiting[(news.Key.Kind, news.First().Matter.RecordId)]
                select new Notification(receiver.EmployeeId, news.Key.Kind, news.Select(n => n.Matter), now, news.Key.Stage, first.Days) { Text = first.Text },
@@ -81,13 +85,13 @@ internal static class Comparison
         List<(Matter Matter, WhoMayAct Who)> reassigned =
         [
             .. open.Except(solved).Concat(reopened).Select(m => (Matter: m, Now: waiting.GetValueOrDefault((m.Kind, m.RecordId))))
-                .Where(m => m.Now is not null && m.Matter.Who != m.Now.Who)
+                .Where(m => m.Now is not null && IsReassigned(m.Matter, m.Now))
                 .Select(m => (m.Matter, m.Now!.Who)),
         ];
 
         List<Notification> emptied = [.. earlier.Where(n => n.Matters.All(l => movedIds.Contains(l.MatterId)))];
         List<NotificationMatter> left = [.. earlier.Except(emptied).SelectMany(n => n.Matters).Where(l => movedIds.Contains(l.MatterId))];
-        return new Changes(opened, reopened, solved, sent, moved, emptied, left, reassigned);
+        return new Changes(opened, reopened, solved, sent, moved, emptied, left, reassigned, WithNewPeople(known, answers, now));
     }
 
     /// <summary>What waits still, or again, and has reached a later stage of the same day, unless nothing is told of its kind now.</summary>
@@ -105,12 +109,27 @@ internal static class Comparison
         ];
     }
 
-    /// <summary>What waits still, or again, of the kinds that have their first morning since the center was opened for everyone.</summary>
+    /// <summary>What waits still, or again, and is told now to who may act and has no notification of it: the kinds that have their first
+    /// morning since the center was opened for everyone, and the matters <see cref="WithNewPeople"/>.</summary>
     public static List<Matter> CatchingUp(IReadOnlyCollection<Matter> known, IReadOnlyCollection<Answer> answers, DateTimeOffset now)
     {
         HashSet<int> kinds = [.. answers.SelectMany(a => a.CatchUp ?? [])];
-        return kinds.Count == 0 ? [] : [.. StillWaiting(known, Waiting(answers), now).Where(m => kinds.Contains(m.Kind))];
+        return [.. (kinds.Count == 0 ? [] : StillWaiting(known, Waiting(answers), now).Where(m => kinds.Contains(m.Kind))).Union(WithNewPeople(known, answers, now))];
     }
+
+    /// <summary>What waits still, or again, for other people than when it was told last, unless nothing is told of its kind now.</summary>
+    private static List<Matter> WithNewPeople(IReadOnlyCollection<Matter> known, IReadOnlyCollection<Answer> answers, DateTimeOffset now)
+    {
+        Dictionary<(int, Guid), WaitingNow> waiting = Waiting(answers);
+        HashSet<int> quiet = Quiet(answers);
+        return
+        [
+            .. StillWaiting(known, waiting, now)
+                .Where(m => !quiet.Contains(m.Kind) && (m.HasNewPeople || IsReassigned(m, waiting[(m.Kind, m.RecordId)]))),
+        ];
+    }
+
+    private static bool IsReassigned(Matter matter, WaitingNow now) => matter.Who != now.Who;
 
     private static IEnumerable<Matter> StillWaiting(IReadOnlyCollection<Matter> known, Dictionary<(int, Guid), WaitingNow> waiting, DateTimeOffset now) =>
         known.Where(m => m.SolvedAtUtc is null && Waits(m, waiting)).Concat(Reopened(known, waiting, now));

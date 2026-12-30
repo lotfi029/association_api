@@ -97,6 +97,11 @@ internal sealed class NotificationCheck(
             matter.Reassign(who);
         }
 
+        foreach (Matter matter in changes.NewPeopleTold)
+        {
+            matter.NewPeopleAreTold();
+        }
+
         db.RemoveRange(changes.Left);
         db.Notifications.RemoveRange(changes.Emptied);
         // First, because a record with another date has its old matter solved and a new one opened, and only one may be open.

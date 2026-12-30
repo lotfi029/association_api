@@ -31,6 +31,10 @@ internal sealed class Matter
 
     public WhoMayAct Who { get; private set; } = null!;
 
+    /// <summary>Who may act has changed, and the new ones are not told yet: they are when its kind is told next, which is the morning for a
+    /// kind that follows a date.</summary>
+    public bool HasNewPeople { get; private set; }
+
     /// <summary>The day it is about, for a kind that follows one. It never changes: the same record with another date is a new matter.</summary>
     public DateOnly? Date { get; private init; }
 
@@ -43,7 +47,9 @@ internal sealed class Matter
     public DateTimeOffset? SolvedAtUtc { get; private set; }
 
     /// <summary>Who may act changed in its module: a document has another fund, an employee another department.</summary>
-    public void Reassign(WhoMayAct who) => Who = who;
+    public void Reassign(WhoMayAct who) => (Who, HasNewPeople) = (who, true);
+
+    public void NewPeopleAreTold() => HasNewPeople = false;
 
     public void MoveTo(Stage stage) => Stage = stage;
 
