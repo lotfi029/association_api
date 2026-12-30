@@ -45,7 +45,7 @@ internal sealed class FamilyNow(
         return [.. families.Select(f => f with
         {
             NextNeed = next.TryGetValue(f.Id, out NeedDto? n)
-                ? new FamilyNextNeed(n.Id, n.Number, n.ItemNameAr ?? n.CategoryAr, n.Kind, n.Turn!, n.WaitsFor)
+                ? new FamilyNextNeed(n.Id, n.Number, n.ItemNameAr ?? n.CategoryAr, n.Kind, n.Turn!, n.WaitsFor, n.Tags, n.Missing)
                 : null,
             LastAidOn = last.TryGetValue(f.Id, out DateOnly on) ? on : null,
         })];
