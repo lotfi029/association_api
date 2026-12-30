@@ -50,9 +50,13 @@ export default async function ntfkl(f) {
     const item = async (name) => (await api('POST', '/api/inventory/items', admin, {
       code: null, nameAr: `KPROOF-${name} ${f.tag}`, itemGroupId: f.ids.category, stockUomId: f.ids.unit, isTemplate: false, attributeIds: null, description: null,
     })).id;
-    const [rice, lentils] = [await item('أرز البنود'), await item('عدس البنود')];
+    const rice = await item('أرز البنود');
     await f.receipt(warehouse, [[rice, 1000, 1]]);
-    store = { warehouse, lentils, ready: await meal('وجبة أرز', rice), short: await meal('وجبة عدس', lentils) };
+    store = { warehouse, ready: await meal('وجبة أرز', rice), newMaterial: async () => {
+      store.lentils = await item(`عدس ${made}`);
+      store.short = await meal(`وجبة عدس ${made}`, store.lentils);
+    } };
+    await store.newMaterial();
     return store;
   };
   /** A line that was activated: short of its material, or ready to start. `day` is counted from today. */
@@ -244,6 +248,7 @@ export default async function ntfkl(f) {
     const toldInOneCheck = (lines) => sql(`delete from ntf."Matters" where "RecordId" in (${lines.map((l) => `'${l.id}'`).join()})`);
     for (const [count, isShort, isReady, toFinish, left] of forms) {
       await morning(SHORT, TO_FINISH);
+      await (await kitchen()).newMaterial(); // what the lines before gave back is in the shared stock, and would make some of these ready
       const lines = [];
       for (let i = 0; i < count; i += 1) lines.push(await line('بند'));
       const reader = await newUser(admin, 'ntfklreader', ['Cook']);
@@ -278,6 +283,7 @@ export default async function ntfkl(f) {
     eq(await refused({ lineShortDays: 5 }, cook.token), 403, 'not a cook');
     await tidy();
     await morning(SHORT, TO_FINISH);
+    await (await kitchen()).newMaterial();
     const [in5, in6] = [await line('بعد 5', { day: 5 }), await line('بعد 6', { day: 6 })];
     const [ago47, ago49] = [await line('منذ 47', { ready: true }), await line('منذ 49', { ready: true })];
     await startedAgo(ago47, 47);
