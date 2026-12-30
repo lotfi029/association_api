@@ -20,12 +20,12 @@ namespace Inventory.Application.Features.Purchasing;
 internal sealed class GetPurchaseOrderMoneyHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser,
     IKitchenWarehouseReader kitchenWarehouses, IPurchaseOrderMoneyReader money, IFundCheckReader funds,
-    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory fundDirectory)
+    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory fundDirectory, TimeProvider timeProvider)
     : IQueryHandler<GetPurchaseOrderMoneyQuery, PurchaseOrderMoney>
 {
     public async Task<Result<PurchaseOrderMoney>> HandleAsync(GetPurchaseOrderMoneyQuery query, CancellationToken ct = default)
     {
-        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs, directory, fundDirectory)
+        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs, directory, fundDirectory, timeProvider)
             .HandleAsync(new GetPurchaseOrderQuery(query.Id), ct);
         if (detail.IsFailure)
         {

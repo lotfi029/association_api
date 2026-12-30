@@ -60,6 +60,7 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, IAccountD
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),
             FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),
             FinanceSettingKeys.LoansLateGraceDays => Int(command.Value, 0, 365),
+            FinanceSettingKeys.AccountsCheckAfterDays => Int(command.Value, 1, 365),
             FinanceSettingKeys.NeedsDefaultAccountId => await DefaultAccountAsync(command.Value, ct),
             _ => null,
         };

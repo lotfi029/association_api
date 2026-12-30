@@ -20,6 +20,9 @@ internal sealed record LoanFigures(
     int RequiredThisMonth, decimal AmountThisMonth, decimal PaidThisMonth, DateOnly? FirstUnpaid, DateOnly LastInstallmentDate,
     LoanDisplayStatus DisplayStatus);
 
+/// <summary>One installment to collect now (<see cref="LoanMath.DueNow"/>).</summary>
+internal sealed record LoanInstallmentDue(int SeqNo, DateOnly DueDate, bool IsLate);
+
 /// <summary>One installment a collection would touch, oldest first. <see cref="PaidBefore"/> (R2-FIX-1, I-5) is what the
 /// installment already had before this collection.</summary>
 internal sealed record CoverageLine(int SeqNo, decimal Applied, bool Completes, decimal PaidBefore);
@@ -135,6 +138,16 @@ internal static class LoanMath
             s, remaining, q, m - q, ratio, dueToDate, late, requiredThisMonth, amountThisMonth, paidThisMonth, firstUnpaid,
             AddMonthsClamped(p, m), status);
     }
+
+    /// <summary>The installments to collect now, oldest first: the late ones (<see cref="LoanFigures.Late"/>, which knows the grace days), and
+    /// those due within <paramref name="soonDays"/> or already due. Only an active loan is collected.</summary>
+    public static IReadOnlyList<LoanInstallmentDue> DueNow(LoanStatus status, LoanFigures figures, IReadOnlyList<LoanScheduleRow> installments, DateOnly today, int soonDays) =>
+        status != LoanStatus.Active || figures.Remaining == 0 ? [] :
+        [
+            .. installments.OrderBy(i => i.SeqNo).Skip(figures.PaidCount)
+                .Select((row, i) => new LoanInstallmentDue(row.SeqNo, row.DueDate, i < figures.Late))
+                .Where(row => row.IsLate || row.DueDate <= today.AddDays(soonDays)),
+        ];
 
     /// <summary>Walks the open installments oldest first (DueDate, SeqNo) with <paramref name="amount"/> - the preview of
     /// a collection and the plan of its allocation are the same walk.</summary>
