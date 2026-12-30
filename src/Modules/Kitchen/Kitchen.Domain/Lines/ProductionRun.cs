@@ -175,8 +175,11 @@ internal sealed class LineMaterialMovement : Entity
         };
     }
 
+    /// <summary>The kinds that add to what the line keeps; every other one takes from it.</summary>
+    public static readonly LineMaterialKind[] Adds = [LineMaterialKind.Received, LineMaterialKind.FromShared];
+
     /// <summary>+1 for what adds to the line's retained stock, −1 for what removes it.</summary>
-    public static int SignOf(LineMaterialKind kind) => kind is LineMaterialKind.Received or LineMaterialKind.FromShared ? 1 : -1;
+    public static int SignOf(LineMaterialKind kind) => Adds.Contains(kind) ? 1 : -1;
 }
 
 /// <summary>KV2 (BRD P9, §9.1): the frozen line card, written when the line closes.</summary>

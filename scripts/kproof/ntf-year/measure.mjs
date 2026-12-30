@@ -78,7 +78,8 @@ async function costOf(work) {
 
 const admin = await adminToken();
 /** A save that starts a check, and changes nothing. */
-const save = () => api('PUT', '/api/kitchen/settings', admin, { mealsExpiringHours: 24, defaultWarehouseId: null });
+const settings = await api('GET', '/api/kitchen/settings', admin);
+const save = () => api('PUT', '/api/kitchen/settings', admin, settings);
 log(`load of the machine: ${loadavg().map((l) => l.toFixed(1)).join(' ')}`);
 for (let i = 0; i < 5; i++) { const from = lastRun(); await save(); await aCheck(from); } // the code is warm
 

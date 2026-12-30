@@ -73,7 +73,7 @@ internal static class Comparison
         List<Notification> sent =
         [
             .. from receiver in opened.Count + moved.Count + caughtUp.Count == 0 ? [] : receivers.Concat(others)
-               let mayActOn = receiver.MayActOn().Compile()
+               let mayActOn = receiver.MayAct()
                from news in opened.Where(m => !history.Contains(m.Kind)).Select(m => (Matter: m, m.Stage)).Concat(moved)
                    .Concat(caughtUp.Where(m => !has.Contains((receiver.EmployeeId, m.Id))).Select(m => (Matter: m, m.Stage)))
                    .Where(n => turnedOff?.Contains((receiver.EmployeeId, n.Matter.Kind)) != true)
