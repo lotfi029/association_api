@@ -78,7 +78,11 @@ export default async function exported(admin) {
     writeFileSync(file, r.body);
     return pdfText(file).split('\f').slice(0, -1).map(compact);
   };
-  const has = (page, ...words) => words.forEach((w) => ok(page.includes(compact(pdfForm(w))), `«${w}» is not on the page`));
+  // A name with this run's tag is looked for by its words: pdftotext reads two near cells as one line, and mixes them.
+  const has = (page, ...texts) => texts.forEach((text) => {
+    const parts = text.endsWith(` ${t}`) ? [text.slice(0, -t.length - 1), t] : [text];
+    ok(parts.every((part) => page.includes(compact(pdfForm(part)))), `«${text}» is not on the page`);
+  });
   const hasNot = (page, ...words) => words.forEach((w) => ok(!page.includes(compact(pdfForm(w))), `«${w}» is on the page`));
   /** The cells of the sheet, row by row. */
   const sheet = async (list, ids) => {
