@@ -276,6 +276,9 @@ export default async function ntfkl(f) {
     const { defaultWarehouseId, ...days } = await api('GET', SETTINGS, admin);
     eq(`${days.lineShortDays} ${days.lineFinishDays}`, '3 1', 'the days before anyone changes them');
     const cook = await newUser(admin, 'ntfklcook', ['Cook']);
+    /** The numbers «إعدادات الإشعارات» says to the cook. */
+    const inTheirList = async () => (await api('GET', '/api/notifications/kinds', cook.token)).filter((k) => [SHORT, TO_FINISH].includes(k.kind)).map((k) => `${k.kind}: ${k.number}`).join(', ');
+    eq(await inTheirList(), '21: 3, 23: 1', 'each person\'s list of kinds says them');
     // The page shows 20 rows, the meals that expire soon first: a reader who may do nothing with those has none of them.
     for (const p of ['Kitchen.MealDistributions.Confirm', 'Kitchen.MealWaste.Create']) await deny(cook, p);
     const refused = async (body, token = admin) => (await attempt('PUT', SETTINGS, token, body)).status;
@@ -296,6 +299,7 @@ export default async function ntfkl(f) {
     try {
       const saved = await api('PUT', SETTINGS, admin, { lineShortDays: 5, lineFinishDays: 2 });
       eq(`${saved.lineShortDays} ${saved.lineFinishDays} ${saved.defaultWarehouseId}`, `5 2 ${defaultWarehouseId}`, 'saved, and the warehouse stays');
+      eq(await inTheirList(), '21: 5, 23: 2', 'and says the new ones');
       await api('PUT', SETTINGS, admin, { defaultWarehouseId: null });
       eq((await api('GET', SETTINGS, admin)).lineShortDays, 5, 'a save without the days leaves them');
       await morning(SHORT, TO_FINISH);
