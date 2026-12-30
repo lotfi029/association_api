@@ -31,6 +31,7 @@ internal sealed class BeneficiariesModule : IModule
         // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
         // read-only views for another module's own write-time checks (plan §2).
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
+        services.AddScoped<IMemberDepartureReader, MemberDepartureReader>(); // association_docs#297: who died or left with lent devices
         services.AddScoped<Needs.NeedSources>(); // NWF: the reads a need's create and edit check against
         services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedDirectory, Needs.NeedDirectory>(); // NWF
         services.AddScoped<IFamilyUsageProbe, Spn.SpnFamilyUsageProbe>(); // SPN: the engine's rows naming a family
