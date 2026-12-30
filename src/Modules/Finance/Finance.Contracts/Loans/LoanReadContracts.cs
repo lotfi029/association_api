@@ -8,12 +8,13 @@ namespace Finance.Contracts.Loans;
 /// <see cref="Late"/> W, <see cref="RequiredThisMonth"/> X, <see cref="AmountThisMonth"/> Y, <see cref="PaidThisMonth"/> Z,
 /// <see cref="FirstUnpaid"/> AA, <see cref="LastInstallmentDate"/> AB. <see cref="DisplayStatus"/> is <c>NotStarted</c>
 /// «لم يبدأ», <c>Regular</c> «منتظم», <c>Late</c> «متأخر», <c>Paid</c> «مسدد بالكامل», <c>WrittenOff</c> «معفى» or
-/// <c>Cancelled</c> «ملغي». <see cref="PaymentRatio"/> is a fraction (0.3333 = 33.33 %).
+/// <c>Cancelled</c> «ملغي». <see cref="PaymentRatio"/> is a fraction (0.3333 = 33.33 %). <see cref="DueSoon"/>, in the list only: none is
+/// late, and one is due within the days of the notification of installments.
 /// </summary>
 public sealed record LoanFiguresDto(
     decimal Collected, decimal Remaining, int PaidCount, int RemainingCount, decimal PaymentRatio, int DueToDate, int Late,
     int RequiredThisMonth, decimal AmountThisMonth, decimal PaidThisMonth, DateOnly? FirstUnpaid, DateOnly LastInstallmentDate,
-    string DisplayStatus);
+    string DisplayStatus, bool? DueSoon = null);
 
 /// <summary>One row of the loan sheet (SR-5.8): the borrower, the copied terms, the stored lifecycle <see cref="Status"/>
 /// (<c>Draft</c>, <c>AwaitingApproval</c>, <c>PayoutPending</c>, <c>Active</c>, <c>Paid</c>, <c>WrittenOff</c>,

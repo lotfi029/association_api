@@ -132,7 +132,10 @@ jobs:
             packages: poppler-utils
           # the notification center: who is told, the text, reading, what is finished, and the lists
           - group: notifications
-            runners: ntf ntfset ntfrcv ntfinv
+            runners: ntf ntfset ntfrcv
+          # the kinds of each module: who is told, the text, the record it opens, and «تم»
+          - group: notification-kinds
+            runners: ntfinv ntffin
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web

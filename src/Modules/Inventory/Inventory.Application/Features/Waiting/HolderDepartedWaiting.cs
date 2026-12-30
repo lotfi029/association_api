@@ -40,7 +40,11 @@ internal sealed class HolderDepartedWaiting(
             .Where(l => l.BeneficiaryId != null && people.Contains(l.BeneficiaryId.Value))
             .Join(db.LendingItems.Where(i => i.HandedOverAtUtc != null), l => l.Id, i => i.LendingId, (l, i) => new
             {
-                l.Id, l.FamilyId, MemberId = l.BeneficiaryId!.Value, i.HandedOverAtUtc, i.ClosedAtUtc,
+                l.Id,
+                l.FamilyId,
+                MemberId = l.BeneficiaryId!.Value,
+                i.HandedOverAtUtc,
+                i.ClosedAtUtc,
             })
             .ToListAsync(ct);
         // One who was recorded as gone and then as dead: the last one is told, on a day of its own.
