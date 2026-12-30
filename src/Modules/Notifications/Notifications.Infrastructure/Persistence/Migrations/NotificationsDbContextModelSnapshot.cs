@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230121537_NotificationsMorning";
+    public override string LastMigrationId => "20261230133650_NotificationsWhoMayAct";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -203,10 +203,30 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CheckState", "ntf");
             });
 
+        modelBuilder.Entity("Notifications.Domain.KindStart", b =>
+            {
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("AtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Kind");
+
+                b.ToTable("KindStarts", "ntf");
+            });
+
         modelBuilder.Entity("Notifications.Domain.Matter", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<bool>("AllFunds")
+                    .HasColumnType("boolean");
+
+                b.PrimitiveCollection<string[]>("AllOf")
+                    .IsRequired()
+                    .HasColumnType("text[]");
 
                 b.PrimitiveCollection<string[]>("AnyOf")
                     .IsRequired()
@@ -214,6 +234,12 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateOnly?>("Date")
                     .HasColumnType("date");
+
+                b.Property<Guid?>("DepartmentId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("FundId")
+                    .HasColumnType("uuid");
 
                 b.Property<int>("Kind")
                     .HasColumnType("integer");
@@ -223,8 +249,14 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .UseCollation("ar_eg_icu");
 
+                b.Property<Guid?>("OnlyEmployeeId")
+                    .HasColumnType("uuid");
+
                 b.Property<DateTimeOffset>("OpenedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("OpensId")
+                    .HasColumnType("uuid");
 
                 b.Property<Guid>("RecordId")
                     .HasColumnType("uuid");
@@ -278,6 +310,9 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<int>("Stage")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Text")
                     .HasColumnType("integer");
 
                 b.HasKey("Id");
