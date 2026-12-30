@@ -37,6 +37,12 @@ internal sealed class InventoryKindDefinitions : IKindDefinitions
         {
             ReceivedBy = ["Inventory.Retirement.Request"],
         },
+        // It only informs. In the order of HolderDepartedWaiting's texts.
+        new(InventoryKinds.HolderDiedOrLeft, NotificationModules.Inventory, ["وفاة فرد لديه عهدة", "مغادرة فرد لديه عهدة"])
+        {
+            ReceivedBy = ["Inventory.Lending.Manage"],
+            OnlyInforms = true,
+        },
     ];
 
     private static string DeliveredOrders(int n) => ArabicCount.Of(n, "أمر شراء", "أمري شراء", "أوامر شراء", "أمر شراء");

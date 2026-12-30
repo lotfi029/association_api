@@ -9,7 +9,9 @@
 //   7  17: a request to retire reaches who may carry it out, by its number
 //   8  17: the texts for 1, 2, 5 and 11
 //   9  17: «تم» when it is carried out, whoever did it, and when it is cancelled
-import { api, dayOffset, eq, ok, sql, sql1, suite, waitFor } from './lib.mjs';
+//  10  18: who dies or leaves while holding a loan is told, one each, to who may lend, by the family; it opens the loan
+//  11  18: recorded as gone and later as dead: told of both, and neither is ever «تم», for it only informs
+import { api, dayOffset, eq, familyBody, familyHead, freshNationalId, ok, sql, sql1, suite, waitFor } from './lib.mjs';
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { check, mine, morning, one, said } from './ntflib.mjs';
 import { employeeNames, newUser } from './rvlib.mjs';
@@ -17,6 +19,7 @@ import { employeeNames, newUser } from './rvlib.mjs';
 const TRANSFER = 12;
 const DELIVERY = 15;
 const RETIREMENT = 17;
+const DEPARTED = 18;
 const CATEGORY = '0193a000-0000-7000-8000-00000000c001';
 const DB = process.env.AMS_KPROOF_DB;
 
@@ -79,6 +82,36 @@ export default async function ntfinv(f) {
     const { id } = await api('POST', '/api/inventory/retirement-requests', token, { warehouseId: f.ids.main, reason: 'Damaged', details: 'KPROOF مرض', disposalMethod: null, unitIds: null, lines: [{ productId: ctx.item, quantity: 1 }] });
     return { id, number: (await api('GET', `/api/inventory/retirement-requests/${id}`, admin)).request.number };
   };
+  const family = async (name, relatives) => {
+    const { social, caseType } = (ctx.lookups ??= {
+      social: (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة المستعير ${f.tag}` })).id,
+      caseType: (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع المستعير ${f.tag}` })).id,
+    });
+    const nameAr = `KPROOF-${name} ${f.tag}`;
+    const { id } = await api('POST', '/api/families', admin, familyBody({ fullNameAr: nameAr, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(nameAr) }));
+    const people = [];
+    for (const [i, relative] of relatives.entries()) {
+      const [relation, gender] = { ابن: ['Son', 'Male'], ابنة: ['Daughter', 'Female'], أخ: ['Brother', 'Male'] }[relative];
+      people.push((await api('POST', `/api/families/${id}/beneficiaries`, admin, { fullNameAr: `KPROOF-${relative} ${f.tag}-${i}`, relation, gender, nationalId: freshNationalId(gender) })).id);
+    }
+    return { id, nameAr, people };
+  };
+  /** A device that is already with a person of a family, or with the family as a whole. */
+  const lend = async (home, beneficiaryId) => {
+    if (!ctx.bed) {
+      ctx.bed = (await api('POST', '/api/inventory/items', admin, {
+        code: null, nameAr: `KPROOF-سرير المستعير ${f.tag}`, itemGroupId: f.ids.category, stockUomId: sql1('select "Id" from inv."UnitsOfMeasure" where "IsActive" and not "AllowsFractions" order by "CreatedAtUtc" limit 1'),
+        isTemplate: false, attributeIds: null, description: null,
+      })).id;
+      await api('PUT', `/api/inventory/items/${ctx.bed}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 }, [200, 204]);
+    }
+    return (await api('POST', '/api/inventory/lendings/opening', admin, {
+      familyId: home.id, beneficiaryId, warehouseId: f.ids.main, productId: ctx.bed, supplierId: null, count: 1, serialNumbers: null, condition: 'Good', unitValue: null,
+      purpose: 'KPROOF مرض', periodType: 'Fixed', lentOn: dayOffset(-10), expectedReturnDate: dayOffset(200), receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, notes: null,
+    })).id;
+  };
+  const gone = (home, person, status) =>
+    api('POST', `/api/families/${home.id}/beneficiaries/${person}/status`, admin, { status, date: null, reason: 'KPROOF تغيير الحالة', reasonKind: status === 'Deceased' ? 'Death' : 'Other' }, [200, 204]);
   const FORMS = [1, 2, 5, 11];
   const fromMain = (to) => `من KPROOF-مخزن رئيسي ${f.tag} إلى ${to.nameAr}`;
 
@@ -261,6 +294,46 @@ export default async function ntfinv(f) {
     await waitFor(async () => (await row()).lineAr === 'بقي 1 من 2', 'one is carried out', 30000);
     await api('PUT', `/api/inventory/retirement-requests/${requests[1].id}/cancel`, admin, undefined, [204]); // only who asked for it may
     await waitFor(async () => (await row()).isDone, 'the other is cancelled', 30000);
+  });
+
+  await s.proof(10, 'A person who dies or leaves while holding a loan is told, one each, to who may lend: the family, never the person or the device', async () => {
+    const people = {};
+    for (const [name, label, role] of [
+      ['keeper', 'ntfinvkeeper', 'Storekeeper'], ['manager', 'ntfinvmanager', 'InventoryManager'], ['cook', 'ntfinvcook', 'Cook'], ['hr', 'ntfinvhr', 'HR'],
+    ]) people[name] = await newUser(admin, label, [role]);
+    await check(); // the kind is live: what happens from now on is told
+    const home = await family('أسرة المستعير', ['ابن', 'ابنة', 'أخ']);
+    const [died, left] = [await lend(home, home.people[0]), await lend(home, home.people[1])];
+    await lend(home, null); // lent to the family as a whole
+    await inOneCheck(async () => {
+      await gone(home, home.people[0], 'Deceased');
+      await gone(home, home.people[1], 'Left');
+      await gone(home, home.people[2], 'Left'); // holds nothing
+    });
+    const texts = [`وفاة فرد لديه عهدة | ${home.nameAr}`, `مغادرة فرد لديه عهدة | ${home.nameAr}`].sort().join(' / ');
+    await waitFor(async () => (await mine(people.keeper.token, DEPARTED)).length > 0, 'the storekeeper\'s notifications', 30000);
+    eq(said(await mine(people.keeper.token, DEPARTED)), texts, 'أمين المخزن');
+    eq(said(await mine(people.manager.token, DEPARTED)), texts, 'مدير المخزون');
+    eq((await mine(admin, DEPARTED)).filter((n) => n.lineAr === home.nameAr).length, 2, 'مدير النظام');
+    for (const who of ['cook', 'hr']) eq((await mine(people[who].token, DEPARTED)).length, 0, `${who}: nothing`);
+    for (const [text, loan] of [['وفاة فرد لديه عهدة', died], ['مغادرة فرد لديه عهدة', left]]) {
+      const row = (await mine(people.keeper.token, DEPARTED)).find((n) => n.titleAr === text);
+      eq(JSON.stringify((await one(people.keeper.token, row.id)).records.map((r) => [r.recordId, r.nameAr])), JSON.stringify([[loan, home.nameAr]]), `${text}: opens the loan`);
+    }
+  });
+
+  await s.proof(11, 'One recorded as gone and later as dead is told again, on the day of its own', async () => {
+    const reader = await newUser(admin, 'ntfinvreader', ['Storekeeper']);
+    const home = await family('أسرة من غادر', ['ابن']);
+    const loan = await lend(home, home.people[0]);
+    const fresh = await watch(reader, DEPARTED);
+    await gone(home, home.people[0], 'Left');
+    await waitFor(async () => (await fresh()).length === 1, 'gone', 30000);
+    sql(`update ntf."Matters" set "Date" = "Date" - 1 where "RecordId" = '${loan}'`); // that was told yesterday
+    await gone(home, home.people[0], 'Deceased');
+    await waitFor(async () => (await fresh()).length === 2, 'dead', 30000);
+    eq((await fresh()).map((n) => n.titleAr).sort().join(' / '), ['مغادرة فرد لديه عهدة', 'وفاة فرد لديه عهدة'].sort().join(' / '), 'the two');
+    ok((await fresh()).every((n) => !n.isDone && n.isUnread), 'the first is not «تم»: there is nothing to do in it');
   });
 
   return s.results;
