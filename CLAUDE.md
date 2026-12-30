@@ -87,7 +87,8 @@ are public.
     in another module points at it (`INeedUsageProbe`, `Need.InUse`). This exception covers needs only; delete rules
     elsewhere are unchanged.
   - NTF (association_docs#282): a **notification** is deleted 90 days after it ends (`Retention`), with the `ntf` matters nothing holds any
-    more. This exception covers notifications only; the records they are about stay.
+    more. A notification of an earlier stage that is left with no records, because they reached the next stage, is deleted at once
+    (`NotificationCheck`, `Changes.Emptied`). This exception covers notifications only; the records they are about stay.
 - **No approval engine anywhere (NOAPP).** Every record starts as Draft, and whoever holds the permission finishes it in
   one action. Removed approve/reject routes answer 410 `Approval.RouteGone`.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and
@@ -97,6 +98,7 @@ are public.
 - **Default roles (RR).** `RoleCatalog.cs` is the one table of the 15 default roles. To change one, edit it there and add a
   one-time `Seed.*` step for existing databases. Each module gates its own lists and settings with
   `<Module>.Settings.Manage`; `Settings.*` is the letterhead and the password policy only.
+  - One exception, on purpose (association_docs#296): HR's days before an exception ends (`/api/settings/exception-notice`) ask `Notifications.Settings.Manage`, because they are set on the notifications' settings page beside the other days.
   - A one-time `Seed.*` step that changes a role's permissions renews the role's version (`AppRole.RenewVersion()`), or a roles page opened before the deploy saves over it with no `Role.Stale`.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
