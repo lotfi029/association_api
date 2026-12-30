@@ -8,6 +8,8 @@
 //   4  a new name or description moves the version too, and is refused itself on an older one
 //   5  a second role with a used Arabic name is refused; so are a create and a rename that lose a race to it: the database refuses
 //      them, with the same answer
+//   6  a create answers the new role's version (#275): the first save can name it without reading the role, and is refused when
+//      someone changed the new role in between
 // The same person sends both saves: the version is about the role, not about who saves. The roles made here are KPROOF- roles of
 // this run, and they stay. The default role of proof 2 is restored even when a step fails.
 import { randomUUID } from 'node:crypto';
@@ -33,7 +35,7 @@ export default async function hrstale(f) {
     const res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
-    return { said: `${res.status} ${data?.title ?? ''}`.trim(), detail: data?.detail ?? '', next: res.headers.get('etag')?.replaceAll('"', '') };
+    return { said: `${res.status} ${data?.title ?? ''}`.trim(), detail: data?.detail ?? '', id: data?.id, next: res.headers.get('etag')?.replaceAll('"', '') };
   };
   const read = (id) => api('GET', `/api/roles/${id}`, admin);
   const save = (id, permissions, version) => send('PUT', `/api/roles/${id}/permissions`, { permissions }, version);
@@ -157,6 +159,26 @@ export default async function hrstale(f) {
       eq((await api('GET', '/api/roles', admin)).filter((r) => r.nameAr?.trim() === nameAr).length, 1, `${what}: one role has the name`);
     }
     eq((await read(renamed.id)).nameAr, renamed.nameAr, 'the refused rename changed nothing');
+  });
+
+  await s.proof(6, 'A create answers the version of the new role, and a save that names it undoes no change made in between', async () => {
+    const create = async () => {
+      const tag = `${f.tag}-${++made}`;
+      const role = await send('POST', '/api/roles', { name: `KPROOF-STALE-${tag}`, nameAr: `KPROOF-دور منسوخ ${tag}`, description: 'KPROOF #275' });
+      eq(role.said, '201', 'the create');
+      ok(role.next, `the create answers an ETag: ${JSON.stringify(role.next)}`);
+      return role;
+    };
+
+    const alone = await create();
+    eq(alone.next, versionOf(await read(alone.id)), 'ETag = the version of the next read');
+    eq((await save(alone.id, [VIEW, BY_A], alone.next)).said, '204', 'nobody in between: the first save, on the version of the create');
+    await holds(alone.id, [VIEW, BY_A], 'saved');
+
+    const shared = await create();
+    eq((await save(shared.id, [VIEW, BY_B])).said, '204', 'B changes the new role first');
+    refusedInArabic(await save(shared.id, [VIEW, BY_A], shared.next), 'A saves on the version of the create');
+    await holds(shared.id, [VIEW, BY_B], 'what B gave it is there, nothing of A');
   });
 
   return s.results;

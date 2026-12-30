@@ -45,10 +45,16 @@ internal sealed class RoleEndpoints : IEndpoint
         }).RequirePermission(IdentityPermissions.Roles.View);
 
         roles.MapPost("/", async (
-            CreateRoleCommand command, ICommandHandler<CreateRoleCommand, Guid> handler, CancellationToken ct) =>
+            CreateRoleCommand command, HttpContext http, ICommandHandler<CreateRoleCommand, CreatedRole> handler, CancellationToken ct) =>
         {
-            Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/roles/{id}", new { id }), r => r.ToProblem());
+            Result<CreatedRole> result = await handler.HandleAsync(command, ct);
+            return result.Match(
+                role =>
+                {
+                    SetVersion(http, role.Version);
+                    return Results.Created($"/api/roles/{role.Id}", new { id = role.Id });
+                },
+                r => r.ToProblem());
         }).RequirePermission(IdentityPermissions.Roles.Create);
 
         roles.MapPut("/{roleId:guid}", async (
@@ -134,9 +140,11 @@ internal sealed class RoleEndpoints : IEndpoint
             return result.ToProblem();
         }
 
-        http.Response.Headers.ETag = $"\"{result.Value}\"";
+        SetVersion(http, result.Value!);
         return Results.NoContent();
     }
+
+    private static void SetVersion(HttpContext http, string version) => http.Response.Headers.ETag = $"\"{version}\"";
 
     private sealed record UpdateRoleRequest(string Name, string? NameAr, string? Description);
 

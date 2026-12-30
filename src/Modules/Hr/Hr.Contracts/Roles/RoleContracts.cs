@@ -79,7 +79,11 @@ public sealed record GetRoleEffectQuery(Guid EmployeeId, Guid RoleId) : IQuery<R
 /// <summary>FR-ROL-002: a created role always starts with an empty permission set - permissions
 /// are attached afterward via <see cref="SetRolePermissionsCommand"/>. Matches the source
 /// exactly, not the FR text's looser phrasing (CLAUDE.md: code wins).</summary>
-public sealed record CreateRoleCommand(string Name, string? NameAr, string? Description) : ICommand<Guid>;
+public sealed record CreateRoleCommand(string Name, string? NameAr, string? Description) : ICommand<CreatedRole>;
+
+/// <summary><paramref name="Version"/>: the new role's <see cref="RoleDetail.Version"/>, so the first save can name it without
+/// reading the role, and a change made in between is not replaced (association_docs#275).</summary>
+public sealed record CreatedRole(Guid Id, string Version);
 
 /// <summary><paramref name="ExpectedVersion"/> and the answer: as in <see cref="SetRolePermissionsCommand"/>.</summary>
 public sealed record UpdateRoleCommand(
