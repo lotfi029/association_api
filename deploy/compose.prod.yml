@@ -65,6 +65,8 @@ services:
       Organization__Address: ${ORGANIZATION_ADDRESS:-}
       Organization__Phone: ${ORGANIZATION_PHONE:-}
       Organization__RegistrationNo: ${ORGANIZATION_REGISTRATION_NO:-}
+      # The notification center is open for everyone (appsettings.json). This line leaves it to «مدير النظام» alone; the others then have no bell.
+      # Notifications__OpenForAll: "false"
     volumes:
       - uploads:/data/uploads
     depends_on:
