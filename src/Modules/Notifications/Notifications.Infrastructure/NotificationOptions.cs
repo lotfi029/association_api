@@ -6,7 +6,7 @@ internal sealed class NotificationOptions
 {
     public const string SectionName = "Notifications";
 
-    /// <summary>Off until every kind is live: only «مدير النظام» has the new bell and receives (association_docs#292, "Going live").</summary>
+    /// <summary>On in <c>appsettings.json</c>, for production too. Off: only «مدير النظام» has the bell and receives (association_docs#292, "Going live").</summary>
     public bool OpenForAll { get; init; }
 
     /// <summary>The least time between two checks, however many saves there are.</summary>

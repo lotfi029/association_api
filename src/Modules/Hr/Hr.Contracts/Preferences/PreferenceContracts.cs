@@ -4,7 +4,7 @@ using BuildingBlocks.Messaging;
 namespace Hr.Contracts.Preferences;
 
 /// <summary>OP-71: the caller's own pins; a list with nothing saved is empty.</summary>
-/// <param name="NotificationsBell">association_docs#293: the caller has the new bell «الإشعارات». Read with the pins because the web reads
+/// <param name="NotificationsBell">association_docs#293: the caller has the bell «الإشعارات». Read with the pins because the web reads
 /// these once after every sign-in. Not a preference: only the GET fills it, and an older API leaves it out.</param>
 public sealed record MyPreferences(
     IReadOnlyList<string> MenuPins,

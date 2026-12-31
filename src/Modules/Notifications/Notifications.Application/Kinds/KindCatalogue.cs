@@ -37,7 +37,7 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
     public bool OneEach { get; init; }
 
     /// <summary>Who can receive the kind at all, for the list of a person's own kinds (association_docs#296): the holders of at least one of
-    /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 37, 38, 39).
+    /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 38, 39, 40).
     /// The records say who is told; the check says so in the log when the two do not agree (<see cref="Agrees"/>).</summary>
     public IReadOnlyList<string> ReceivedBy { get; init; } = [];
 
