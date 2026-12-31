@@ -82,18 +82,39 @@ internal sealed class TurnDeviceHandler(NotificationsDbContext db, ICurrentUser 
     public async Task<Result> HandleAsync(TurnDeviceCommand command, CancellationToken ct = default)
     {
         var me = Guid.Parse(currentUser.UserId!);
-        Device? device = await db.Devices.Include(d => d.Employees).SingleOrDefaultAsync(d => d.Number == command.Number, ct);
-        if (device?.Employees.SingleOrDefault(e => e.EmployeeId == me && e.IsOwner) is not { } mine)
+        if (await db.MineAsync(command.Number, me, ct) is not { } mine)
         {
             return Result.Failure(NotificationErrors.DeviceNotFound);
         }
 
         if (mine.Turn(command.IsOn == true) && mine.IsOn)
         {
-            db.Pushes.Add(Push.Trial(device.Id, me, timeProvider.GetUtcNow()));
+            db.Pushes.Add(Push.Trial(mine.DeviceId, me, timeProvider.GetUtcNow()));
         }
 
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+}
+
+internal sealed class PauseDeviceHandler(NotificationsDbContext db, ICurrentUser currentUser) : ICommandHandler<PauseDeviceCommand>
+{
+    public async Task<Result> HandleAsync(PauseDeviceCommand command, CancellationToken ct = default)
+    {
+        if (await db.MineAsync(command.Number, Guid.Parse(currentUser.UserId!), ct) is not { } mine)
+        {
+            return Result.Failure(NotificationErrors.DeviceNotFound);
+        }
+
+        mine.Pause();
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal static class MyDevice
+{
+    /// <summary>What the person chose on the device, while it is theirs.</summary>
+    public static Task<DeviceEmployee?> MineAsync(this NotificationsDbContext db, Guid number, Guid me, CancellationToken ct) =>
+        db.Devices.Where(d => d.Number == number).SelectMany(d => d.Employees).SingleOrDefaultAsync(e => e.EmployeeId == me && e.IsOwner, ct);
 }

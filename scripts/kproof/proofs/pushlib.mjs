@@ -61,17 +61,21 @@ export const answers = (device, answer) => control('PUT', 'answer', { path: devi
 /** As a page does when it starts: says which device it is on, and learns whether it is on for this person. */
 export const register = (token, device) => api('PUT', `${DEVICES}/${device.number}`, token, device.subscription());
 export const turn = (token, device, isOn) => api('PUT', `${DEVICES}/${device.number}/on`, token, { isOn }, [204]);
-const turnedOn = [];
-/** Turns off what `deviceOf` turned on. A runner ends with it: the next run on the same stack does not push to the devices of this one. */
+/** As the sign-out button does. */
+export const pause = (token, device) => api('PUT', `${DEVICES}/${device.number}/paused`, token, undefined, [204]);
+const areOn = [];
+/** For `turnAllOff`: a device that a runner turned on itself. */
+export const turnedOn = (person, device) => areOn.push([person, device]);
+/** Turns off what `deviceOf`, or the runner itself, turned on. A runner ends with it: the next run on the same stack does not push to the devices of this one. */
 export async function turnAllOff() {
-  for (const [person, device] of turnedOn.splice(0)) await request('PUT', `${DEVICES}/${device.number}/on`, { token: person.token, body: { isOn: false } });
+  for (const [person, device] of areOn.splice(0)) await request('PUT', `${DEVICES}/${device.number}/on`, { token: person.token, body: { isOn: false } });
 }
 /** A device that a person turned on, with its trial push behind it. */
 export async function deviceOf(person) {
   const device = newDevice();
   await register(person.token, device);
   await turn(person.token, device, true);
-  turnedOn.push([person, device]);
+  turnedOn(person, device);
   await waitFor(async () => (await received(device)).length === 1, 'the trial push', 30000);
   return device;
 }

@@ -37,6 +37,10 @@ internal sealed class DeviceEndpoints : IEndpoint
 
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAuthorization();
+
+        group.MapPut("/paused", async (Guid number, ICommandHandler<PauseDeviceCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new PauseDeviceCommand(number), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequireAuthorization();
     }
 
     internal sealed record RegisterDeviceRequest(string? Endpoint, string? P256dh, string? Auth);

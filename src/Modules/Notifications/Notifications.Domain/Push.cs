@@ -89,6 +89,6 @@ internal enum PushEnd
     /// <summary>The push server refused it, or gave no answer.</summary>
     Failed = 2,
 
-    /// <summary>It was not sent: when its turn came it was evening, or there was nothing to say any more.</summary>
+    /// <summary>It was not sent: when its turn came it was evening, it was for nobody there any more, or there was nothing to say.</summary>
     Dropped = 3,
 }

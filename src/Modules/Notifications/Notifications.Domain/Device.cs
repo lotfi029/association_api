@@ -1,3 +1,5 @@
+using System.Linq.Expressions;
+
 namespace Notifications.Domain;
 
 /// <summary>One browser on one computer or phone, or the app on an iPhone's home screen (association_docs#306). It has one owner at a time:
@@ -73,10 +75,21 @@ internal sealed class DeviceEmployee
     public Guid DeviceId { get; private init; }
     public Guid EmployeeId { get; private init; }
 
+    /// <summary>Without a sign-in for so long, the device gets nothing more: an old phone goes quiet.</summary>
+    public static readonly TimeSpan QuietAfter = TimeSpan.FromDays(30);
+
+    /// <summary>Whether pushes go to this person on this device, as far as the device knows: it is theirs and on, they did not leave it by the
+    /// button, and they signed in there lately. The database runs it as it is written here.</summary>
+    public static Expression<Func<DeviceEmployee, bool>> GetsPushes(DateTimeOffset now)
+    {
+        DateTimeOffset quietBy = now - QuietAfter;
+        return e => e.IsOwner && e.IsOn && !e.IsPaused && e.LastSignInAtUtc > quietBy;
+    }
+
     /// <summary>They pressed «تفعيل». Off until then.</summary>
     public bool IsOn { get; private set; }
 
-    /// <summary>They left by the sign-out button. Nothing pauses a device yet (association_docs#309).</summary>
+    /// <summary>They left by the sign-out button, and did not sign in there again. The idle sign-out and the end of a session pause nothing.</summary>
     public bool IsPaused { get; private set; }
 
     /// <summary>The last time their page started there, signed in. A session lasts 10 hours at most, so it is as good as the sign-in itself.</summary>
@@ -87,7 +100,9 @@ internal sealed class DeviceEmployee
 
     public void Owns(bool isOwner) => IsOwner = isOwner;
 
-    public void SignedIn(DateTimeOffset atUtc) => LastSignInAtUtc = atUtc;
+    public void SignedIn(DateTimeOffset atUtc) => (LastSignInAtUtc, IsPaused) = (atUtc, false);
+
+    public void Pause() => IsPaused = true;
 
     /// <summary>True when that changed something.</summary>
     public bool Turn(bool isOn)

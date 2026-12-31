@@ -42,6 +42,7 @@ internal sealed class NotificationsModule : IModule
         services.AddSingleton<IPushSender, WebPushSender>();
         services.AddSingleton<PushHours>();
         services.AddScoped<MorningNews>();
+        services.AddScoped<PushReceiver>();
         services.AddScoped<PushQueue>();
         services.AddScoped<PushSending>();
         services.AddHostedService<PushLoop>();

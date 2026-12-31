@@ -88,7 +88,8 @@ are public.
     elsewhere are unchanged.
   - NTF (association_docs#282): a **notification** is deleted 90 days after it ends (`Retention`), with the `ntf` matters nothing holds any
     more. A notification of an earlier stage that is left with no records, because they reached the next stage, is deleted at once
-    (`NotificationCheck`, `Changes.Emptied`). This exception covers notifications only; the records they are about stay.
+    (`NotificationCheck`, `Changes.Emptied`). A device that ended and a push that is done are deleted after 90 days too. This exception
+    covers notifications, devices and pushes only; the records they are about stay.
 - **No approval engine anywhere (NOAPP).** Every record starts as Draft, and whoever holds the permission finishes it in
   one action. Removed approve/reject routes answer 410 `Approval.RouteGone`.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and

@@ -14,6 +14,13 @@ internal sealed class PeopleReach(IEnumerable<IFundReach> funds, IEnumerable<IDe
     public async Task<IReadOnlyDictionary<Guid, Reached>> DepartmentsAsync(IReadOnlyCollection<EmployeeAccess> people, CancellationToken ct) =>
         departments.SingleOrDefault() is { } module ? Reached(await module.GetAsync(Held(people), ct)) : Nobody;
 
+    /// <summary>One person, with what they hold and reach now.</summary>
+    public async Task<Receiver> ReceiverAsync(EmployeeAccess person, CancellationToken ct) => new(person.EmployeeId, person.Permissions)
+    {
+        Funds = (await FundsAsync([person], ct)).GetValueOrDefault(person.EmployeeId, Domain.Reached.Nothing),
+        Departments = (await DepartmentsAsync([person], ct)).GetValueOrDefault(person.EmployeeId, Domain.Reached.Nothing),
+    };
+
     private static readonly Dictionary<Guid, Reached> Nobody = [];
 
     private static Dictionary<Guid, IReadOnlySet<string>> Held(IReadOnlyCollection<EmployeeAccess> people) =>

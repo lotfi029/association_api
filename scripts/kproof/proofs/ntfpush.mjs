@@ -12,16 +12,25 @@
 //   10 the morning's number in the right Arabic form
 //   11 a server that was down at 8:00 sends it when it is back, once, and never after 22:00
 //   12 the text of every kind that is pushed; 33 to 37 say less than in the bell
-//   13 with no key on the server nothing about push shows, every call is refused, and the bell works
+//   13 when another employee signs in on the device, the earlier one gets nothing there until they are back
+//   14 an address that the browser renewed is taken over at the next start, with no second push
+//   15 the sign-out button pauses the device, until the same person signs in there again
+//   16 checked again before sending: a push that waits reaches nobody who lost the sign-in, the permission or the device, turned it off, or is done
+//   17 a changed or reset password stops every device of the person, until they sign in again on each
+//   18 30 days without a sign-in stop a device
+//   19 another role alone stops nothing
+//   20 the morning counts nothing that the person lost since, or turned off
+//   21 what ended 90 days ago is deleted, once a day: devices and pushes
+//   22 with no key on the server nothing about push shows, every call is refused, and the bell works
 // 8 to 11 start the stack's API again with other hours (`stack.sh hours`), because a proof runs at any time of the day: it is night when the
-// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 13 starts it with no key and then
+// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 22 starts it with no key and then
 // with it. So this runner comes last in a prove: the proofs that count lines of the API's log cannot run after it.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { apiLogCount } from './finlib.mjs';
-import { api, eq, ok, secondsOfToday, sleep, sql, suite, userToken, waitFor } from './lib.mjs';
-import { LIST, check, dayBegins, list, mine, morning, restart } from './ntflib.mjs';
-import { DEVICES, answers, deviceOf, getEach, gets, newDevice, received, register, titles, turn, turnAllOff } from './pushlib.mjs';
-import { attempt, employeeNames, newUser } from './rvlib.mjs';
+import { api, eq, kproofPassword, login, ok, secondsOfToday, sleep, sql, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import { LIST, betweenChecks, check, dayBegins, list, mine, morning, restart } from './ntflib.mjs';
+import { DEVICES, answers, deviceOf, getEach, gets, newDevice, pause, received, register, titles, turn, turnAllOff, turnedOn } from './pushlib.mjs';
+import { attempt, employeeNames, giveRole, newUser, roleId } from './rvlib.mjs';
 
 employeeNames({
   ntfpushkey: 'طاه له مفتاح', ntfpushtrial: 'طاه يجرب الإشعار',
@@ -30,6 +39,7 @@ employeeNames({
   ntfpushhost: 'طاه بعنوان غريب', ntfpushredirect: 'طاه يحال جهازه',
   ntfpushslow: 'أمين جهازه بطيء', ntfpushquick: 'أمين جهازه سريع', ntfpushnight: 'أمين في الليل', ntfpushmorning: 'أمين يصبح', ntfpushsingle: 'أمين له واحد', ntfpushread: 'أمين قرأ ليلًا',
   ntfpushinformed: 'طاه ينتهي استثناؤه', ntfpushmany: 'أمين كثير الإشعارات', ntfpushsource: 'أمين النصوص', ntfpushtexts: 'أمين يقرأ النصوص', ntfpushdown: 'أمين عند التوقف', ntfpushnokey: 'أمين بلا مفتاح',
+  ntfpushfirst: 'أمين يسبق', ntfpushnext: 'أمين يليه', ntfpushrenewed: 'أمين تجدد عنوانه', ntfpushchanged: 'أمين غيّر كلمته', ntfpushreset: 'أمين أعيدت كلمته', ntfpushkept: 'أمين لم يتغير', ntfpushaway: 'أمين غاب شهرًا', ntfpushrole: 'أمين زاد دوره', ntfpushlost: 'أمين فقد دوره', ntfpushold: 'أمين جهازه قديم', ntfpushwaits: 'أمين ينتظر إشعاره', ntfpushpaused: 'أمين خرج بالزر', ntfpushstranger: 'أمين لم يدخل هناك',
 });
 
 const [LOW_STOCK, RECEIVED, EXCEPTION, OWN_EXCEPTION] = [11, 16, 37, 40];
@@ -113,6 +123,21 @@ const copies = (id, times, as = {}) => sql(`
     from ntf."Notifications", generate_series(1, ${times}) where "Id" = '${id}' returning "Id")
   insert into ntf."NotificationMatters" ("NotificationId", "MatterId")
   select made."Id", l."MatterId" from made, ntf."NotificationMatters" l where l."NotificationId" = '${id}'`);
+
+/** Pushes that were sent wait again for an hour, as one does whose sending did not end. By their notifications. */
+const waitAgain = (ids) => sql(`update ntf."Pushes" set "EndedAtUtc" = null, "End" = null, "NextTryAtUtc" = now() + interval '1 hour' where "NotificationId" in (${quoted(ids)})`);
+/** Their hour is over, for the last of them at last. The loop looks once a minute, and at once for a new push. */
+const comeDue = (ids) => sql(ids.map((id, i) => `update ntf."Pushes" set "NextTryAtUtc" = now() - interval '${ids.length - i} seconds' where "NotificationId" = '${id}'`).join(';'));
+const quoted = (ids) => ids.map((id) => `'${id}'`).join(', ');
+
+/** The last sign-in on the device was so long ago: everyone's there, or one person's. */
+const signedInAgo = (device, ago, person) => sql(`update ntf."DeviceEmployees" set "LastSignInAtUtc" = now() - interval '${ago}'
+  where "DeviceId" = (select "Id" from ntf."Devices" where "Number" = '${device.number}')${person ? ` and "EmployeeId" = '${person.id}'` : ''}`);
+/** The first check of another day, which deletes. */
+async function deletionDay() {
+  betweenChecks('update ntf."CheckState" set "LastDeletionOn" = "LastDeletionOn" - 1');
+  await waitFor(() => sql(`select count(*) from ntf."CheckState" where "LastDeletionOn" = (now() at time zone 'Africa/Cairo')::date`) === '1', 'the deletion', 30000);
+}
 
 export default async function ntfpush(f) {
   const s = suite('ntfpush', { sameDay: true });
@@ -418,14 +443,204 @@ export default async function ntfpush(f) {
     eq(wrong.join(' / '), '', 'texts that differ');
   });
 
-  await s.proof(13, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
+  await s.proof(13, 'When another employee signs in on the device, the earlier one gets nothing there until they are back', async () => {
+    const [first, next] = [await newUser(admin, 'ntfpushfirst', ['Storekeeper']), await newUser(admin, 'ntfpushnext', ['Storekeeper'])];
+    const device = await deviceOf(first);
+    eq((await register(next.token, device)).isOn, false, 'the next one: off, whatever the first chose');
+    const bells = async (nameAr) => {
+      for (const person of [first, next]) await waitFor(async () => (await mine(person.token, LOW_STOCK))[0]?.lineAr === nameAr, 'the bell of both', 30000);
+    };
+    const [one] = await low('ورد');
+    await bells(one.nameAr);
+    await gets(device, 1, 'the first one\'s trial, and nothing for either');
+
+    await turn(next.token, device, true);
+    turnedOn(next, device);
+    await gets(device, 2, 'the next one\'s own trial');
+    await low('خزامى');
+    eq((await gets(device, 3, 'one push')).at(-1).payload.tag, (await mine(next.token, LOW_STOCK))[0].id, 'it is the next one\'s');
+
+    eq((await register(first.token, device)).isOn, true, 'the first is back: on, and nothing is asked');
+    await low('بابونج');
+    eq((await gets(device, 4, 'one push again')).at(-1).payload.tag, (await mine(first.token, LOW_STOCK))[0].id, 'it is the first one\'s');
+  });
+
+  await s.proof(14, 'An address that the browser renewed is taken over when the page starts, with no second push', async () => {
+    const keeper = await newUser(admin, 'ntfpushrenewed', ['Storekeeper']);
+    const device = await deviceOf(keeper);
+    const before = { ...device };
+    device.renew();
+    eq((await register(keeper.token, device)).isOn, true, 'still on');
+    await low('زنجبيل');
+    await gets(device, 1, 'the new address');
+    await gets(before, 1, 'the old one: the trial of before');
+
+    // The browser's storage was cleared: another number, and the address it had.
+    const cleared = { ...device, number: randomUUID() };
+    eq((await register(keeper.token, cleared)).isOn, true, 'the same browser, with another number');
+    await low('قرنفل');
+    await gets(device, 2, 'one push, not one for each number');
+  });
+
+  await s.proof(15, 'The sign-out button pauses the device for the person who left, until they sign in there again', async () => {
+    const [keeper, stranger] = [await newUser(admin, 'ntfpushpaused', ['Storekeeper']), await newUser(admin, 'ntfpushstranger', ['Storekeeper'])];
+    const [device, other] = [await deviceOf(keeper), await deviceOf(keeper)];
+    const r = await attempt('PUT', `${DEVICES}/${device.number}/paused`, stranger.token);
+    eq(`${r.status} ${r.code}`, '404 Push.DeviceNotFound', 'someone who never signed in there');
+    for (let i = 0; i < 2; i += 1) await pause(keeper.token, device);
+    await low('شطة');
+    await gets(other, 2, 'their other device, where they did not leave');
+    await gets(device, 1, 'the one they left: nothing');
+    eq((await register(keeper.token, device)).isOn, true, 'signed in there again: on, and nothing is asked');
+    await low('بهار');
+    await getEach([[device, 2], [other, 3]], 'both again');
+  });
+
+  await s.proof(16, 'Checked again before it is sent: a push that waits reaches nobody it is not for any more', async () => {
+    // Each loses it another way while their push waits. The last one keeps everything.
+    const [first, second] = ['حبهان', 'مستكة'];
+    const cases = {
+      'their sign-in was taken away': (p) => api('POST', `/api/employees/${p.id}/access/revoke`, admin, undefined, [204]),
+      'they were suspended': (p) => api('PUT', `/api/employees/${p.id}/status`, admin, { newStatus: 'Suspended', terminationDate: null }, [204]),
+      'they are locked out': (p) => sql(`update hr."AspNetUsers" set "LockoutEnd" = now() + interval '30 minutes' where "Id" = '${p.id}'`),
+      'they lost the permission': async (p) => api('DELETE', `/api/employees/${p.id}/roles/${await roleId(admin, 'Storekeeper')}`, admin, undefined, [204]),
+      'they turned the kind off': (p) => api('PUT', `${LIST}/kinds/${LOW_STOCK}`, p.token, { isOn: false }, [204]),
+      'they read it': async (p) => api('PUT', `${LIST}/${(await mine(p.token, LOW_STOCK))[0].id}/read`, p.token, undefined, [204]),
+      'they turned the device off': (p, device) => turn(p.token, device, false),
+      'they left by the button': (p, device) => pause(p.token, device),
+      'a colleague signed in there': (p, device) => register(stranger.token, device),
+      'it is solved': null,
+      'nothing changed': null,
+    };
+    const stranger = await newUser(admin, 'ntfpushstranger', ['Cook']);
+    const people = [];
+    for (const [what, change] of Object.entries(cases)) {
+      const person = await newUser(admin, 'ntfpushwaits', ['Storekeeper']);
+      people.push({ what, change, person, device: await deviceOf(person) });
+    }
+    const [item] = await low(first);
+    await getEach(people.map((p) => [p.device, 2]), 'the first item');
+    const solvedOne = people.find((p) => p.what === 'it is solved');
+    solvedOne.push = (await mine(solvedOne.person.token, LOW_STOCK))[0].id;
+    await low(second);
+    await getEach(people.map((p) => [p.device, 3]), 'the second');
+    for (const p of people) p.push ??= (await mine(p.person.token, LOW_STOCK))[0].id;
+
+    waitAgain(people.map((p) => p.push));
+    for (const p of people) await p.change?.(p.person, p.device);
+    await f.receipt(f.ids.main, [[item.id, 20, 1]]);
+    await waitFor(async () => (await mine(solvedOne.person.token, LOW_STOCK)).find((n) => n.id === solvedOne.push).isDone, '«تم»', 30000);
+    await comeDue(people.map((p) => p.push));
+
+    const kept = people.at(-1);
+    await waitFor(async () => (await received(kept.device)).length === 4, 'the push of the one who lost nothing', 90000);
+    await sleep(1000);
+    eq((await received(kept.device)).at(-1).payload.tag, kept.push, 'the one that waited');
+    const wrong = [];
+    for (const p of people.slice(0, -1)) if ((await received(p.device)).length !== 3) wrong.push(p.what);
+    eq(wrong.join(' / '), '', 'who got one all the same');
+  });
+
+  await s.proof(17, 'A changed or reset password stops every device of the person, until they sign in again on each', async () => {
+    const [changed, reset, kept] = [
+      await newUser(admin, 'ntfpushchanged', ['Storekeeper']), await newUser(admin, 'ntfpushreset', ['Storekeeper']), await newUser(admin, 'ntfpushkept', ['Storekeeper']),
+    ];
+    const [one, two, ofReset, ofKept] = [await deviceOf(changed), await deviceOf(changed), await deviceOf(reset), await deviceOf(kept)];
+    await low('كزبرة');
+    await getEach([one, two, ofReset, ofKept].map((d) => [d, 2]), 'before');
+    const pushes = [];
+    for (const person of [changed, reset, kept]) pushes.push((await mine(person.token, LOW_STOCK))[0].id);
+    waitAgain(pushes);
+    const newPassword = tempPassword();
+    await api('POST', '/api/auth/change-password', changed.token, { currentPassword: kproofPassword(), newPassword }, [204]);
+    await api('POST', `/api/employees/${reset.id}/password-reset`, admin, { newPassword: tempPassword() }, [204]);
+    comeDue(pushes);
+    await waitFor(async () => (await received(ofKept)).length === 3, 'what waited, for the one who changed nothing', 90000);
+    await low('حرمل');
+    await gets(ofKept, 4, 'a new one, for the same');
+    await getEach([one, two, ofReset].map((d) => [d, 2]), 'neither what waited nor a new one');
+
+    changed.token = (await login(changed.userName, newPassword)).data.accessToken;
+    eq((await register(changed.token, one)).isOn, true, 'signed in again on one: on, and nothing is asked');
+    await low('سماق');
+    await gets(one, 3, 'that one');
+    await gets(two, 2, 'not the other');
+  });
+
+  await s.proof(18, 'A device where its person did not sign in for 30 days gets nothing, until they do', async () => {
+    const keeper = await newUser(admin, 'ntfpushaway', ['Storekeeper']);
+    const [lately, long] = [await deviceOf(keeper), await deviceOf(keeper)];
+    // Their password is older than that, or it would be what stops both.
+    sql(`update hr."AspNetUsers" set "PasswordChangedAt" = now() - interval '40 days' where "Id" = '${keeper.id}'`);
+    signedInAgo(lately, '29 days 23 hours');
+    signedInAgo(long, '30 days');
+    await low('دارصيني');
+    await gets(lately, 2, 'one day less');
+    await gets(long, 1, '30 days: nothing');
+    eq((await register(keeper.token, long)).isOn, true, 'back there: on, and nothing is asked');
+    await low('خولنجان');
+    await getEach([[lately, 3], [long, 2]], 'both');
+  });
+
+  await s.proof(19, 'Another role alone stops nothing', async () => {
+    const keeper = await newUser(admin, 'ntfpushrole', ['Storekeeper']);
+    const device = await deviceOf(keeper);
+    await low('محلب');
+    await gets(device, 2, 'before');
+    const { id } = (await mine(keeper.token, LOW_STOCK))[0];
+    waitAgain([id]);
+    await giveRole(admin, keeper.id, 'HR');
+    comeDue([id]);
+    await low('نانخة');
+    await gets(device, 4, 'what waited, and a new one, with no new sign-in');
+  });
+
+  await s.proof(20, 'The morning counts nothing that the person lost since, or turned off', async () => {
+    const [kept, off, lost] = [
+      await newUser(admin, 'ntfpushkept', ['Storekeeper']), await newUser(admin, 'ntfpushkindoff', ['Storekeeper']), await newUser(admin, 'ntfpushlost', ['Storekeeper']),
+    ];
+    const devices = [await deviceOf(kept), await deviceOf(off), await deviceOf(lost)];
+    await low('عرقسوس');
+    await getEach(devices.map((d) => [d, 2]), 'by day');
+    await api('PUT', `${LIST}/kinds/${LOW_STOCK}`, off.token, { isOn: false }, [204]);
+    await api('DELETE', `/api/employees/${lost.id}/roles/${await roleId(admin, 'Storekeeper')}`, admin, undefined, [204]);
+    await dayBegins();
+    await gets(devices[0], 3, 'the morning of the one who kept it');
+    await getEach([[devices[1], 2], [devices[2], 2]], 'none for the others');
+  });
+
+  await s.proof(21, 'What ended 90 days ago is deleted, once a day: a device 90 days after it stopped, and a push that is done', async () => {
+    const [keeper, colleague] = [await newUser(admin, 'ntfpushold', ['Storekeeper']), await newUser(admin, 'ntfpushnext', ['Storekeeper'])];
+    const [lately, long, shared] = [await deviceOf(keeper), await deviceOf(keeper), await deviceOf(keeper)];
+    await register(colleague.token, shared);
+    await low('يانسون نجمي');
+    await getEach([[lately, 2], [long, 2]], 'on');
+    const { id } = (await mine(keeper.token, LOW_STOCK))[0];
+    // It stops 30 days after the last sign-in there, whoever's it was.
+    signedInAgo(lately, '119 days 23 hours');
+    signedInAgo(long, '120 days');
+    signedInAgo(shared, '120 days', keeper);
+    // The interface shows no push that is done, so these are counted in the table.
+    const left = () => sql(`select count(*) from ntf."Pushes" p join ntf."Devices" d on d."Id" = p."DeviceId" where d."Number" = '${lately.number}'`);
+    eq(left(), 2, 'the trial and the notification');
+    sql(`update ntf."Pushes" set "EndedAtUtc" = now() - interval '89 days 23 hours' where "NotificationId" = '${id}';
+      update ntf."Pushes" set "EndedAtUtc" = now() - interval '90 days' where "What" = 2 and "EmployeeId" = '${keeper.id}'`);
+    await deletionDay();
+    eq(left(), 1, 'the one that ended 90 days ago is gone');
+    // The interface tells a device that is kept by what its person chose there.
+    const isOn = async (device) => (await register(keeper.token, device)).isOn;
+    eq([await isOn(lately), await isOn(shared), await isOn(long)].join(), 'true,true,false', 'two are kept with the choice; the third is a new device');
+    eq((await mine(keeper.token, LOW_STOCK))[0].id, id, 'the notification stays');
+  });
+
+  await s.proof(22, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
     const keeper = await newUser(admin, 'ntfpushnokey', ['Storekeeper']);
     const device = await deviceOf(keeper);
     try {
       restart('push', 'off');
       const seen = await api('GET', '/api/employees/me/preferences', keeper.token);
       eq(`${'pushKey' in seen} ${seen.notificationsBell}`, 'false true', 'no key for the web, and the bell');
-      const calls = [['', device.subscription()], ['', {}], ['/on', { isOn: true }], ['/on', { isOn: false }]];
+      const calls = [['', device.subscription()], ['', {}], ['/on', { isOn: true }], ['/on', { isOn: false }], ['/paused', {}]];
       for (const [path, body] of calls) {
         const r = await attempt('PUT', `${DEVICES}/${device.number}${path}`, keeper.token, body);
         eq(`${r.status} ${r.code}`, '404 Push.Off', `${path} ${Object.keys(body)}`);

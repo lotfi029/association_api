@@ -11,3 +11,6 @@ public sealed record RegisterDeviceCommand(Guid Number, string? Endpoint, string
 
 /// <summary>For the caller on this device alone. On: the trial push is sent at once, unless it was on already.</summary>
 public sealed record TurnDeviceCommand(Guid Number, bool? IsOn) : ICommand, IQuietCommand;
+
+/// <summary>The caller leaves this device by the sign-out button: nothing is sent there for them until their page starts there again.</summary>
+public sealed record PauseDeviceCommand(Guid Number) : ICommand, IQuietCommand;

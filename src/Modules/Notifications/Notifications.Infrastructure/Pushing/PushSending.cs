@@ -8,7 +8,8 @@ namespace Notifications.Infrastructure.Pushing;
 
 /// <summary>Sends the push that is due longest. No transaction and no connection is held while the push server is asked.</summary>
 internal sealed class PushSending(
-    NotificationsDbContext db, IPushSender sender, IKindRules kinds, MorningNews morningNews, PushSignal signal, TimeProvider timeProvider, ILogger<PushSending> logger)
+    NotificationsDbContext db, IPushSender sender, IKindRules kinds, PushReceiver receivers, MorningNews morningNews, PushSignal signal, TimeProvider timeProvider,
+    ILogger<PushSending> logger)
 {
     private static readonly PushMessage Trial = new("الإشعارات تعمل على هذا الجهاز.", "trial", null);
 
@@ -32,14 +33,13 @@ internal sealed class PushSending(
         }
 
         signal.Nudge(); // there may be more: another of the loop's senders looks
-        Push? push = await db.Pushes.AsNoTracking().Include(p => p.Device).Include(p => p.Notification!.Matters)
-            .SingleOrDefaultAsync(p => p.Id == id, ct);
+        Push? push = await db.Pushes.AsNoTracking().Include(p => p.Device).SingleOrDefaultAsync(p => p.Id == id, ct);
         if (push is null)
         {
             return true; // its device or its notification went away in between
         }
 
-        PushMessage? toSend = push.UntilUtc <= now ? null : await MessageOfAsync(push, ct);
+        PushMessage? toSend = push.UntilUtc <= now ? null : await MessageOfAsync(push, now, ct);
         await EndAsync(id, toSend is { } message ? await TryAsync(push, message, ct) : PushEnd.Dropped, ct);
         return true;
     }
@@ -66,25 +66,42 @@ internal sealed class PushSending(
         return PushEnd.Failed;
     }
 
-    /// <summary>Null when there is nothing to say any more.</summary>
-    private async Task<PushMessage?> MessageOfAsync(Push push, CancellationToken ct) => push.What switch
+    /// <summary>Null when it is for nobody there any more, or there is nothing to say: much may have changed since it was saved.</summary>
+    private async Task<PushMessage?> MessageOfAsync(Push push, DateTimeOffset now, CancellationToken ct)
     {
-        PushWhat.Notification => MessageOf(push.Notification!),
-        PushWhat.Morning => await morningNews.Of(push.SavedAtUtc).AsNoTracking().Include(n => n.Matters)
-            .Where(n => n.EmployeeId == push.EmployeeId).ToListAsync(ct) switch
+        if (await receivers.OfAsync(push, now, ct) is not { } receiver)
+        {
+            return null;
+        }
+
+        if (push.What == PushWhat.Trial)
+        {
+            return Trial;
+        }
+
+        IQueryable<Notification> about = push.What == PushWhat.Morning
+            ? morningNews.Of(push.SavedAtUtc).Where(n => n.EmployeeId == push.EmployeeId)
+            : db.Notifications.Where(n => n.Id == push.NotificationId && n.ReadAtUtc == null);
+        List<Notification> unread = await about.AsNoTracking().Include(n => n.Matters).ThenInclude(l => l.Matter)
+            .Where(n => !db.KindsOff.Any(k => k.EmployeeId == n.EmployeeId && k.Kind == n.Kind))
+            .ToListAsync(ct);
+
+        // As in the bell: a notification is what the person may act on in it now, and one with nothing left to do is «تم».
+        Func<Matter, bool> mayAct = receiver.MayAct();
+        (Notification Notification, Matter[] Matters)[] news =
+        [
+            .. unread.Select(n => (n, n.Matters.Select(l => l.Matter).Where(mayAct).ToArray())).Where(n => n.Item2.Any(m => m.SolvedAtUtc is null)),
+        ];
+        return news switch
         {
             [] => null,
-            [var only] => MessageOf(only),
-            { Count: var count } => new PushMessage(
-                // The mark is the push's own: with one for every morning, today's would take the place of yesterday's without a sound.
+            // The title, and the notification's own id, which says nothing.
+            [var (only, matters)] => new PushMessage(kinds.PushTitleAr(only, matters.Length), only.Id.ToString(), only.Id),
+            // The mark is the push's own: with one for every morning, today's would take the place of yesterday's without a sound.
+            { Length: var count } => new PushMessage(
                 $"لديك {ArabicCount.Of(count, "إشعار جديد", "إشعاران جديدان", "إشعارات جديدة", "إشعارًا جديدًا")}", push.Id.ToString(), null),
-        },
-        _ => Trial,
-    };
-
-    /// <summary>The title, and the notification's own id, which says nothing.</summary>
-    private PushMessage MessageOf(Notification notification) =>
-        new(kinds.PushTitleAr(notification, notification.Matters.Count), notification.Id.ToString(), notification.Id);
+        };
+    }
 
     private async Task EndAsync(Guid id, PushEnd end, CancellationToken ct)
     {
