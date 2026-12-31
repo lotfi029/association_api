@@ -156,7 +156,7 @@ export default async function exk1(f) {
     const at = [d.gone, d.line, d.draft].map((l) => all.flatMap((page, i) => (page.includes(l.number) ? [i] : [])));
     eq(at.flat().join(), all.map((_, i) => i).join(), 'each page is of one line, in the order asked');
     const [gone, line, draft] = at.map((of) => of.map((i) => all[i]).join(''));
-    has(line, 'بطاقة بند الإنتاج', d.line.number, d.line.nameAr, `KPROOF-وجبة ${tag}`, d.riceName, d.order.number, `KPROOF-غاز ${tag}`, '66', 'رواد للأعمال الخيرية',
+    has(line, 'بطاقة بند الإنتاج', d.line.number, d.line.nameAr, `KPROOF-وجبة ${tag}`, d.riceName, d.order.number, `KPROOF-غاز ${tag}`, '66', 'ج.م', 'رواد للأعمال الخيرية',
       'مكتمل الإنتاج', 'مدير المطبخ', `KPROOF-مخزن التصدير ${tag}`);
     hasNot(line, 'ملغى');
     eq(count(line, 'مسودة'), 1, 'only the payment of its cost is a draft: no stamp');
@@ -191,7 +191,7 @@ export default async function exk1(f) {
 
   await s.proof(3, '«الصادر»: a return and write-offs in one file; the stamps; a row each', async () => {
     const [draft, back, gone] = await pages('material-out', [d.offDraft.id, d.back.id, d.offGone.id]);
-    has(back, 'مرتجع إلى المخزن', d.back.number, d.riceName, d.line.nameAr, '75');
+    has(back, 'مرتجع إلى المخزن', d.back.number, d.riceName, d.line.nameAr, '75', 'ج.م');
     hasNot(back, 'مسودة', 'ملغى');
     has(draft, 'إذن إتلاف مواد', d.offDraft.number, 'تالف', `KPROOF-ملاحظة ${tag}`);
     eq(count(draft, 'مسودة'), 2, 'a draft write-off: its status and the stamp');
@@ -230,22 +230,25 @@ export default async function exk1(f) {
   });
 
   await s.proof(5, 'As its reader reads it: no cost, no write-off, no name that the screen hides', async () => {
+    // Every amount says «ج.م». Its digits alone are not looked for: they may stand in a number, a time or the reader's name, which has the time in it.
     const line = (await pages('production-lines', [d.line.id], reader)).join('');
     has(line, d.line.number, d.riceName);
-    hasNot(line, 'التكلفة', 'تكلفة الوجبة', 'KPROOF-غاز', '291', '225', 'ج.م');
+    hasNot(line, 'التكلفة', 'تكلفة الوجبة', 'KPROOF-غاز', 'ج.م');
     const [came] = await pages('transfers', [d.sent.id], reader);
     has(came, d.sent.number, '36');
-    hasNot(came, 'السعر', 'قيمة الفاقد', '7.50');
+    hasNot(came, 'السعر', 'قيمة الفاقد', 'ج.م');
     const [back] = await pages('material-out', [d.back.id], reader);
     has(back, d.back.number, d.riceName);
-    hasNot(back, 'القيمة', '75');
+    hasNot(back, 'القيمة', 'ج.م');
     const [batch] = await pages('meal-batches', [d.batch.id], reader);
     has(batch, d.batch.number);
-    hasNot(batch, 'تكلفة', '19.40');
+    hasNot(batch, 'تكلفة', 'ج.م');
 
     has((await pages('material-out', [d.back.id], returnsOnly))[0], d.back.number);
     await refused('a write-off without its permission', 404, 'MaterialOut.NotFound', 'material-out', [d.back.id, d.offDraft.id], 'pdf', returnsOnly);
-    says(await sheet('material-out', [d.back.id], returnsOnly), d.back.number, 'مرتجع');
+    const sheetOfReturns = await sheet('material-out', [d.back.id], returnsOnly);
+    says(sheetOfReturns, d.back.number, 'مرتجع');
+    ok(!rowOf(sheetOfReturns, d.back.number).includes('75'), 'the sheet leaves the value empty');
 
     const [waste] = await pages('meal-waste', [d.waste.id], wasteOnly);
     has(waste, d.waste.number, d.batch.number);
