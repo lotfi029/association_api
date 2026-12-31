@@ -13,6 +13,7 @@ import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql1, suite
 import { createAccount, financeFixture, FUND, postSpnPayment } from './finlib.mjs';
 import { ensureUser, expectError } from './finlib.mjs';
 import { secondApprover } from './spn1.mjs';
+import { pictures, zipParts } from './ziplib.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
 
@@ -145,6 +146,9 @@ export default async function spn5(f) {
     eq(sp.status, 200, 'sponsor csv'); ok(!sp.body.toString('utf8').includes(name), 'hidden names stay hidden in the file');
     const bad = await file(`/api/spn/reports/sponsorships/${a}?format=bad`);
     eq(bad.status, 400, 'bad format 400'); eq(JSON.parse(bad.body.toString()).title, 'Spn.FormatInvalid', 'code');
+    // EXP-C: a report has the association's logo behind its text only; the heading of a document has it too (op122).
+    const headers = pictures(zipParts(docx.body), /^word\/_rels\/header\d*\.xml\.rels$/);
+    eq(headers.map(([, all]) => all.length).join(), '1,1', 'pictures of each heading: the watermark');
     const accountant = await userToken(admin, await ensureUser(admin, 'kproof.accountant'));
     const denied = await file(`/api/spn/reports/sponsorships/${a}?format=csv`, accountant);
     eq(denied.status, 403, 'no Export 403'); eq(JSON.parse(denied.body.toString()).title, 'Report.ExportNotPermitted', 'code');
