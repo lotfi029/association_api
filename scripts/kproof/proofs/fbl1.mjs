@@ -315,8 +315,9 @@ export default async function fbl1(f) {
     const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
     const CONSOLE = { command: /^(?:[\dT:.-]+Z)?info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^(?:[\dT:.-]+Z)?[a-z]{4}: /m };
     const statements = async (route) => {
+      // The fewest of eight reads: giving access to a fund starts a check of what waits, whose own commands are in the same log for seconds.
       let best = Infinity;
-      for (let i = 0; i < 3; i += 1) {
+      for (let i = 0; i < 8; i += 1) {
         const start = statSync(path).size;
         await api('GET', route, ctx.limitedA.token);
         await sleep(400);
