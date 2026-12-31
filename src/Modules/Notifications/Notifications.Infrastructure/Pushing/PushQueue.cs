@@ -36,7 +36,7 @@ internal sealed class PushQueue(NotificationsDbContext db, IKindRules kinds, Pus
 
         ILookup<Guid, Guid> devices = (await db.Set<DeviceEmployee>()
                 .Where(DeviceEmployee.GetsPushes(now))
-                .Where(e => people.Contains(e.EmployeeId))
+                .Where(e => people.Contains(e.EmployeeId) && db.Devices.Any(d => d.Id == e.DeviceId && d.Endpoint != null))
                 .Select(e => new { e.EmployeeId, e.DeviceId })
                 .ToListAsync(ct))
             .ToLookup(e => e.EmployeeId, e => e.DeviceId);

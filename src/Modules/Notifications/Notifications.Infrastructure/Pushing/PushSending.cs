@@ -8,7 +8,7 @@ namespace Notifications.Infrastructure.Pushing;
 
 /// <summary>Sends the push that is due longest. No transaction and no connection is held while the push server is asked.</summary>
 internal sealed class PushSending(
-    NotificationsDbContext db, IPushSender sender, IKindRules kinds, PushReceiver receivers, MorningNews morningNews, PushSignal signal, TimeProvider timeProvider,
+    NotificationsDbContext db, IPushSender sender, IKindRules kinds, PushReceiver receivers, MorningNews morningNews, PushHours hours, PushSignal signal, TimeProvider timeProvider,
     ILogger<PushSending> logger)
 {
     private static readonly PushMessage Trial = new("الإشعارات تعمل على هذا الجهاز.", "trial", null);
@@ -39,31 +39,70 @@ internal sealed class PushSending(
             return true; // its device or its notification went away in between
         }
 
-        PushMessage? toSend = push.UntilUtc <= now ? null : await MessageOfAsync(push, now, ct);
-        await EndAsync(id, toSend is { } message ? await TryAsync(push, message, ct) : PushEnd.Dropped, ct);
+        if (push.UntilUtc > now && push.Device.Address is { } address && await MessageOfAsync(push, now, ct) is { } message)
+        {
+            await TryAsync(push, address, message, ct);
+        }
+        else
+        {
+            await EndAsync(id, PushEnd.Dropped, ct);
+        }
+
         return true;
     }
 
-    private async Task<PushEnd> TryAsync(Push push, PushMessage message, CancellationToken ct)
+    private async Task TryAsync(Push push, PushAddress address, PushMessage message, CancellationToken ct)
     {
-        string host = new Uri(push.Device.Endpoint).Host;
+        string host = new Uri(address.Endpoint).Host;
+        PushAnswer answer;
         try
         {
-            int? status = await sender.SendAsync(new PushAddress(push.Device.Endpoint, push.Device.P256dh, push.Device.Auth), message, ct);
-            if (status is >= 200 and < 300)
-            {
-                return PushEnd.Sent;
-            }
-
-            logger.LogError("The push server {Host} did not take a push: {Status}", host, status?.ToString() ?? "no answer");
+            answer = await sender.SendAsync(address, message, push.Id.ToString("N"), push.UntilUtc - timeProvider.GetUtcNow(), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Only its type: its text may hold the address or a key.
             logger.LogError("A push to {Host} could not be made: {Problem}", host, ex.GetType().Name);
+            await EndAsync(push.Id, PushEnd.Failed, ct);
+            return;
         }
 
-        return PushEnd.Failed;
+        switch (answer.Status)
+        {
+            case >= 200 and < 300:
+                await EndAsync(push.Id, PushEnd.Sent, ct);
+                break;
+            case 404 or 410:
+                // Unless its page gave a new address meanwhile.
+                await db.Devices.Where(d => d.Id == push.DeviceId && d.Endpoint == address.Endpoint)
+                    .ExecuteUpdateAsync(set => set.SetProperty(d => d.Endpoint, (string?)null), ct);
+                logger.LogInformation("The push server {Host} knows a device no more ({Status}): its address is removed", host, answer.Status);
+                await EndAsync(push.Id, PushEnd.DeviceGone, ct);
+                break;
+            case null or 429 or >= 500:
+                await TryAgainAsync(push, answer, host, ct);
+                break;
+            default:
+                // Our key, our request or the message is wrong, and it would be the next time too.
+                logger.LogError("The push server {Host} refused a push: {Status}", host, answer.Status);
+                await EndAsync(push.Id, PushEnd.Failed, ct);
+                break;
+        }
+    }
+
+    private async Task TryAgainAsync(Push push, PushAnswer answer, string host, CancellationToken ct)
+    {
+        string status = answer.Status?.ToString() ?? "no answer";
+        // Also a trial, which goes at night when a person has just asked for it, is not tried again then.
+        if (Push.TryAgainAt(push.Tries, timeProvider.GetUtcNow(), answer.TryAgainAt, push.UntilUtc) is not { } next || hours.IsNight(next))
+        {
+            logger.LogError("The push server {Host} did not take a push: {Status}. It is given up after {Tries} tries", host, status, push.Tries);
+            await EndAsync(push.Id, PushEnd.Failed, ct);
+            return;
+        }
+
+        logger.LogWarning("The push server {Host} did not take a push: {Status}. It is tried again at {Next}", host, status, next);
+        await db.Pushes.Where(p => p.Id == push.Id).ExecuteUpdateAsync(set => set.SetProperty(p => p.NextTryAtUtc, next), ct);
     }
 
     /// <summary>Null when it is for nobody there any more, or there is nothing to say: much may have changed since it was saved.</summary>

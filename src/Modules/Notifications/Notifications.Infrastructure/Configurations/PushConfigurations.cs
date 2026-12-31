@@ -11,6 +11,7 @@ internal sealed class DeviceConfiguration : IEntityTypeConfiguration<Device>
         builder.ToTable("Devices");
         builder.HasKey(d => d.Id);
         builder.Property(d => d.Id).ValueGeneratedNever();
+        builder.Ignore(d => d.Address);
         builder.HasMany(d => d.Employees).WithOne().HasForeignKey(e => e.DeviceId);
         builder.HasIndex(d => d.Number).IsUnique();
         // One browser is one device: two with the same address would show each push twice.

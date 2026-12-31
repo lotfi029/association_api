@@ -4,6 +4,7 @@
 #   - catalog: the Admin role holds every permission (= GET /api/permissions/catalog)
 #   - fin: the table and sequence counts
 #   - the three money checks (fin_balance / fin_sponsorship / fin_loan): 0 rows each
+#   - for information: the last backup, and how many web pushes were sent and refused in the last day
 # DEPLOY-FIX-1: the expected counts and the check SQL come from the migrate image of IMAGE_TAG (the sha being deployed:
 # deploy.sh / rollback.sh export it, otherwise .env's) - /migrate/expect.env and /migrate/checks/*.sql - so a release
 # that changes a count needs no copy into /opt/ams. Precedence per count: an EXPECT_* variable in the environment, then
@@ -73,6 +74,10 @@ done
 
 last="$(cat "$(env_value BACKUP_DIR)/.last-success" 2>/dev/null || true)"
 log "last successful backup: ${last:-none yet}"
+
+# For information only: whatever happens here, the deploy goes on. An image from before association_docs#311 has no such file.
+push="$({ image_file /migrate/checks/ntf_push_day.sql || cat "$DEPLOY_DIR/migrate/checks/ntf_push_day.sql"; } 2>/dev/null | db_psql "$DB" -At 2>/dev/null || true)"
+log "${push:-web push in the last day: not known}"
 
 [ "$failed" -eq 0 ] || die "checks failed on $DB"
 log "all checks passed on $DB"

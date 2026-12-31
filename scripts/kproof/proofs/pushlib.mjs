@@ -1,6 +1,7 @@
 // What the web push runners share (association_docs#306). The proof plays the device: it makes the keys a browser would make, registers with
 // them, and reads what the stack's false push server received (../stack/push.mjs) as that device would: RFC 8291, aes128gcm.
 import { createDecipheriv, createECDH, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
+import { apiLog } from './ntflib.mjs';
 import { api, eq, fail, request, sleep, waitFor } from './lib.mjs';
 
 export const DEVICES = '/api/notifications/devices';
@@ -15,6 +16,10 @@ async function control(method, path, body) {
   return res.json();
 }
 
+const secrets = [];
+/** What no log may hold of the devices of this run: the paths of their addresses, and their keys. */
+export const deviceSecrets = () => [...secrets];
+
 /** A browser on one computer or phone. `renew()` gives it a new address, as a browser does now and then. */
 export function newDevice() {
   const keys = createECDH('prime256v1');
@@ -25,19 +30,21 @@ export function newDevice() {
     subscription: () => ({ endpoint: device.endpoint, p256dh: keys.getPublicKey('base64url'), auth: auth.toString('base64url') }),
     renew() {
       device.path = randomBytes(16).toString('hex');
+      secrets.push(device.path);
       device.endpoint = `${PUSH_ORIGIN}/push/${device.path}`;
     },
     read: (body) => decrypt(body, keys, auth),
   };
   device.renew();
+  secrets.push(device.subscription().p256dh, device.subscription().auth);
   return device;
 }
 
-/** What the device got: `{ text, payload, headers, method }` of each push, oldest first. `text` is the whole message as it was sent. */
+/** What the device got: `{ text, payload, headers, method, at }` of each push, oldest first. `text` is the whole message as it was sent, `at` when in ms. */
 export async function received(device) {
   return (await control('GET', `received?path=${device.path}`)).map((r) => {
     const text = r.method === 'POST' ? device.read(Buffer.from(r.body, 'base64')) : '';
-    return { text, payload: text && JSON.parse(text), headers: r.headers, method: r.method };
+    return { text, payload: text && JSON.parse(text), headers: r.headers, method: r.method, at: Date.parse(r.at) };
   });
 }
 /** The titles it showed. */
@@ -57,6 +64,9 @@ export async function getEach(devices, what) {
 }
 /** What the push server answers this device: `{ status, headers?, delayMs?, times? }`. */
 export const answers = (device, answer) => control('PUT', 'answer', { path: device.path, ...answer });
+
+/** What sending said in the API's log: `{ level, text }`, oldest first. The levels are `info`, `warn` and `fail` (an error). */
+export const pushLog = () => [...apiLog().toString('utf8').matchAll(/^(?:\S+Z)?(\w+): Notifications\.Infrastructure\.Pushing\S*\r?\n +(.*)$/gm)].map(([, level, text]) => ({ level, text }));
 
 /** As a page does when it starts: says which device it is on, and learns whether it is on for this person. */
 export const register = (token, device) => api('PUT', `${DEVICES}/${device.number}`, token, device.subscription());

@@ -33,7 +33,7 @@ internal sealed class Push
     };
 
     /// <summary>That it works: sent when a person turns a device on.</summary>
-    public static Push Trial(Guid deviceId, Guid employeeId, DateTimeOffset now) => new()
+    public static Push Trial(Guid deviceId, Guid employeeId, DateTimeOffset now, DateTimeOffset until) => new()
     {
         Id = Guid.CreateVersion7(),
         DeviceId = deviceId,
@@ -41,7 +41,27 @@ internal sealed class Push
         What = PushWhat.Trial,
         SavedAtUtc = now,
         NextTryAtUtc = now,
+        UntilUtc = until,
     };
+
+    /// <summary>How long after each try the next one comes. After the last there is none.</summary>
+    private static readonly TimeSpan[] Waits = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60)];
+
+    /// <summary>When to try again one that the push server could not take now; null: it is given up.</summary>
+    /// <param name="tries">How often it was tried.</param>
+    /// <param name="now">When the last try ended.</param>
+    /// <param name="asked">When the push server wants it; one that is over says nothing.</param>
+    /// <param name="until">From then on it is not sent any more.</param>
+    public static DateTimeOffset? TryAgainAt(int tries, DateTimeOffset now, DateTimeOffset? asked, DateTimeOffset until)
+    {
+        if (tries > Waits.Length)
+        {
+            return null;
+        }
+
+        DateTimeOffset next = asked > now ? asked.Value : now + Waits[tries - 1];
+        return next < until ? next : null;
+    }
 
     public Guid Id { get; private init; }
     public Guid DeviceId { get; private init; }
@@ -62,9 +82,9 @@ internal sealed class Push
     /// <summary>How often it was tried.</summary>
     public int Tries { get; private init; }
 
-    /// <summary>From then on it is not sent any more: the evening of the day it was saved. Null: the trial, which a person has just asked for,
-    /// goes at any hour.</summary>
-    public DateTimeOffset? UntilUtc { get; private init; }
+    /// <summary>From then on it is not sent any more, and the push server drops it if the device could not be reached: the evening of the day it was
+    /// saved, and an hour at most for the trial.</summary>
+    public DateTimeOffset UntilUtc { get; private init; }
 
     public DateTimeOffset? EndedAtUtc { get; private init; }
     public PushEnd? End { get; private init; }
@@ -86,9 +106,12 @@ internal enum PushEnd
     /// <summary>The push server took it. Whether the device showed it, nobody tells us.</summary>
     Sent = 1,
 
-    /// <summary>The push server refused it, or gave no answer.</summary>
+    /// <summary>The push server refused it, or could not take it as often as it was tried.</summary>
     Failed = 2,
 
     /// <summary>It was not sent: when its turn came it was evening, it was for nobody there any more, or there was nothing to say.</summary>
     Dropped = 3,
+
+    /// <summary>The push server does not know the device's address any more, so it is removed.</summary>
+    DeviceGone = 4,
 }

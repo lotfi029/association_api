@@ -23,13 +23,17 @@ internal sealed class Device
     /// <summary>A random number the browser keeps. It says nothing about the person.</summary>
     public Guid Number { get; private set; }
 
-    /// <summary>Where the push server of the browser's maker takes a push for it. Never written to the log.</summary>
-    public string Endpoint { get; private set; } = null!;
+    /// <summary>Where the push server of the browser's maker takes a push for it. Never written to the log. Null once that server said that
+    /// it is gone (association_docs#311): nothing goes there until a page starts there again, with the address it has then. What each person
+    /// chose there is kept, so that nobody turns it on twice.</summary>
+    public string? Endpoint { get; private set; }
 
     /// <summary>The device's public key, and the secret it shares with us: a push is sealed with both, so only the device reads it.</summary>
     public string P256dh { get; private set; } = null!;
 
     public string Auth { get; private set; } = null!;
+
+    public PushAddress? Address => Endpoint is null ? null : new PushAddress(Endpoint, P256dh, Auth);
 
     public IReadOnlyCollection<DeviceEmployee> Employees => _employees;
 

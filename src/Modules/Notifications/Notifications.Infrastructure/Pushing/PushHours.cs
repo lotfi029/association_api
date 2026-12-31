@@ -19,6 +19,13 @@ internal sealed class PushHours(IOptions<NotificationOptions> options)
     /// <summary>When this day's pushes end.</summary>
     public DateTimeOffset EveningOf(DateTimeOffset now) => At(OrganizationCalendar.ToLocalDate(now), options.Value.EveningHour);
 
+    /// <summary>A trial goes at any hour, for its person has just asked for it. An hour later it would only puzzle them, and one of the day ends with it.</summary>
+    public DateTimeOffset TrialUntil(DateTimeOffset now)
+    {
+        DateTimeOffset inAnHour = now.AddHours(1);
+        return IsNight(now) || inAnHour < EveningOf(now) ? inAnHour : EveningOf(now);
+    }
+
     /// <summary>When the night before this morning began.</summary>
     public DateTimeOffset EveningBefore(DateTimeOffset morning) => At(OrganizationCalendar.ToLocalDate(morning).AddDays(-1), options.Value.EveningHour);
 

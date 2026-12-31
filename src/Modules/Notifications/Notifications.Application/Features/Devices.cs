@@ -77,7 +77,7 @@ internal sealed class TurnDeviceValidator : AbstractValidator<TurnDeviceCommand>
     public TurnDeviceValidator() => RuleFor(c => c.IsOn).NotNull().WithMessage("حدد إن كانت الإشعارات تظهر على هذا الجهاز أم لا.");
 }
 
-internal sealed class TurnDeviceHandler(NotificationsDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<TurnDeviceCommand>
+internal sealed class TurnDeviceHandler(NotificationsDbContext db, ICurrentUser currentUser, PushHours hours, TimeProvider timeProvider) : ICommandHandler<TurnDeviceCommand>
 {
     public async Task<Result> HandleAsync(TurnDeviceCommand command, CancellationToken ct = default)
     {
@@ -89,7 +89,8 @@ internal sealed class TurnDeviceHandler(NotificationsDbContext db, ICurrentUser 
 
         if (mine.Turn(command.IsOn == true) && mine.IsOn)
         {
-            db.Pushes.Add(Push.Trial(mine.DeviceId, me, timeProvider.GetUtcNow()));
+            DateTimeOffset now = timeProvider.GetUtcNow();
+            db.Pushes.Add(Push.Trial(mine.DeviceId, me, now, hours.TrialUntil(now)));
         }
 
         await db.SaveChangesAsync(ct);

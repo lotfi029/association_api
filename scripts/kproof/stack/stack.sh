@@ -7,6 +7,7 @@
 #   stack.sh prove <runner...>                  API proofs: sec3, frd, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
 #   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
+#                                               and, for information, the web pushes of the last day
 #   stack.sh year  [fill|measure]               a year of work in the database, then the times of the notification check and of the calls a
 #                                               page makes (scripts/kproof/ntf-year); both without a word. Then take the stack down
 #   stack.sh bell  <all|admins>                 starts the API again with the notification center open for all, as after up, or for
@@ -283,6 +284,7 @@ prove() {
     [ -n "$suite" ] || die "no runner $a in scripts/kproof/proofs, kv2 or inv3"
     chosen[$suite]+=" $runner"
   done
+  rm -f "$OUT/api-earlier.log"
   follow_api_log
   for suite in "${!chosen[@]}"; do
     file="$OUT/prove-$suite${chosen[$suite]// /-}.txt"
@@ -353,6 +355,8 @@ checks() {
     got="$(docker exec "$db" psql -X -U postgres -d "$DB_NAME" -Atc "SELECT count(*) FROM $view WHERE schemaname = 'fin'")"
     if [ -n "$want" ] && [ "$got" = "$want" ]; then log "ok   $c: $got"; else failed=1; log "FAIL $c: the database has $got, expect.env says ${want:-nothing}"; fi
   done
+  # For information, as deploy/checks.sh prints it.
+  log "$(docker exec -i "$db" psql -X -U postgres -d "$DB_NAME" -At -v ON_ERROR_STOP=1 < "$STACK_API/deploy/migrate/checks/ntf_push_day.sql" || true)"
   [ "$failed" = 0 ] || die "a check failed"
 }
 
@@ -381,7 +385,12 @@ again() {
   AMS_PUSH_PRIVATE_KEY="$(docker exec "$id" printenv Notifications__Push__PrivateKey)"
   export AMS_MORNING_HOUR AMS_EVENING_HOUR AMS_OPEN_FOR_ALL AMS_PUSH_PUBLIC_KEY AMS_PUSH_PRIVATE_KEY "$@"
   mkdir -p "$OUT"
+  # The log goes with a container that is replaced, and a proof may read all of it (apiLog in proofs/ntflib.mjs).
+  logged "$file" compose stop backend
+  docker logs "$id" > "$OUT/api-stopped.log" 2>&1
   logged "$file" compose up -d --no-deps --no-build backend
+  [ "$(container backend)" = "$id" ] || cat "$OUT/api-stopped.log" >> "$OUT/api-earlier.log"
+  rm -f "$OUT/api-stopped.log"
   wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
 }
 

@@ -21,15 +21,24 @@
 //   19 another role alone stops nothing
 //   20 the morning counts nothing that the person lost since, or turned off
 //   21 what ended 90 days ago is deleted, once a day: devices and pushes
-//   22 with no key on the server nothing about push shows, every call is refused, and the bell works
+//   22 the push server keeps an undelivered push until the evening of its day, and each push has a mark of its own
+//   23 404 and 410 remove the address; what the person chose works again when the page starts there with a new one
+//   24 400, 401, 403 and 413 end the push, keep the device and log an error
+//   25 429, 5xx and no answer are tried again: after a minute, or when the push server says, never after the evening
+//   26 the fifth try is the last
+//   27 not tried again when it is solved or read, or the person left
+//   28 a server that stops in the middle loses no push; one sent twice has the same mark
+//   29 the deploy check's line: sent, refused, and for devices that are gone
+//   30 the log of the whole run holds no address, key or text
+//   31 with no key on the server nothing about push shows, every call is refused, and the bell works
 // 8 to 11 start the stack's API again with other hours (`stack.sh hours`), because a proof runs at any time of the day: it is night when the
-// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 22 starts it with no key and then
+// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 28 stops and starts it; 31 starts it with no key and then
 // with it. So this runner comes last in a prove: the proofs that count lines of the API's log cannot run after it.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { apiLogCount } from './finlib.mjs';
-import { api, eq, kproofPassword, login, ok, secondsOfToday, sleep, sql, suite, tempPassword, userToken, waitFor } from './lib.mjs';
-import { LIST, betweenChecks, check, dayBegins, list, mine, morning, restart } from './ntflib.mjs';
-import { DEVICES, answers, deviceOf, getEach, gets, newDevice, pause, received, register, titles, turn, turnAllOff, turnedOn } from './pushlib.mjs';
+import { api, eq, fail, kproofPassword, login, ok, secondsOfToday, sleep, sql, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import { LIST, apiLog, betweenChecks, check, dayBegins, list, mine, morning, pushPrivateKey, restart, stack } from './ntflib.mjs';
+import { DEVICES, answers, deviceOf, deviceSecrets, getEach, gets, newDevice, pause, pushLog, received, register, titles, turn, turnAllOff, turnedOn } from './pushlib.mjs';
 import { attempt, employeeNames, giveRole, newUser, roleId } from './rvlib.mjs';
 
 employeeNames({
@@ -39,7 +48,7 @@ employeeNames({
   ntfpushhost: 'طاه بعنوان غريب', ntfpushredirect: 'طاه يحال جهازه',
   ntfpushslow: 'أمين جهازه بطيء', ntfpushquick: 'أمين جهازه سريع', ntfpushnight: 'أمين في الليل', ntfpushmorning: 'أمين يصبح', ntfpushsingle: 'أمين له واحد', ntfpushread: 'أمين قرأ ليلًا',
   ntfpushinformed: 'طاه ينتهي استثناؤه', ntfpushmany: 'أمين كثير الإشعارات', ntfpushsource: 'أمين النصوص', ntfpushtexts: 'أمين يقرأ النصوص', ntfpushdown: 'أمين عند التوقف', ntfpushnokey: 'أمين بلا مفتاح',
-  ntfpushfirst: 'أمين يسبق', ntfpushnext: 'أمين يليه', ntfpushrenewed: 'أمين تجدد عنوانه', ntfpushchanged: 'أمين غيّر كلمته', ntfpushreset: 'أمين أعيدت كلمته', ntfpushkept: 'أمين لم يتغير', ntfpushaway: 'أمين غاب شهرًا', ntfpushrole: 'أمين زاد دوره', ntfpushlost: 'أمين فقد دوره', ntfpushold: 'أمين جهازه قديم', ntfpushwaits: 'أمين ينتظر إشعاره', ntfpushpaused: 'أمين خرج بالزر', ntfpushstranger: 'أمين لم يدخل هناك',
+  ntfpushfirst: 'أمين يسبق', ntfpushnext: 'أمين يليه', ntfpushrenewed: 'أمين تجدد عنوانه', ntfpushchanged: 'أمين غيّر كلمته', ntfpushreset: 'أمين أعيدت كلمته', ntfpushkept: 'أمين لم يتغير', ntfpushaway: 'أمين غاب شهرًا', ntfpushrole: 'أمين زاد دوره', ntfpushlost: 'أمين فقد دوره', ntfpushold: 'أمين جهازه قديم', ntfpushwaits: 'أمين ينتظر إشعاره', ntfpushttl: 'أمين ينتهي يومه', ntfpushrefused: 'أمين رُفض جهازه', ntfpushagain: 'أمين يعاد إليه', ntfpushgivenup: 'أمين لا يصله', ntfpushdone: 'أمين أنجز', ntfpushrestart: 'أمين عند الإعادة', ntfpushcounted: 'طاه يُعد', ntfpushlooker: 'طاه يشغّل جهازه', ntfpushgone: 'أمين زال عنوانه', ntfpushpaused: 'أمين خرج بالزر', ntfpushstranger: 'أمين لم يدخل هناك',
 });
 
 const [LOW_STOCK, RECEIVED, EXCEPTION, OWN_EXCEPTION] = [11, 16, 37, 40];
@@ -127,7 +136,15 @@ const copies = (id, times, as = {}) => sql(`
 /** Pushes that were sent wait again for an hour, as one does whose sending did not end. By their notifications. */
 const waitAgain = (ids) => sql(`update ntf."Pushes" set "EndedAtUtc" = null, "End" = null, "NextTryAtUtc" = now() + interval '1 hour' where "NotificationId" in (${quoted(ids)})`);
 /** Their hour is over, for the last of them at last. The loop looks once a minute, and at once for a new push. */
-const comeDue = (ids) => sql(ids.map((id, i) => `update ntf."Pushes" set "NextTryAtUtc" = now() - interval '${ids.length - i} seconds' where "NotificationId" = '${id}'`).join(';'));
+const comeDue = (ids) => sql(ids.map((id, i) => `update ntf."Pushes" set "NextTryAtUtc" = now() - interval '${ids.length - i} seconds' where "NotificationId" = '${id}' and "EndedAtUtc" is null`).join(';'));
+/** For so many seconds the loop looks at once for what is due, and not once a minute: somebody turns a device on all the time. */
+let busy;
+async function looking(seconds) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(1000)) {
+    await turn(busy.person.token, busy.device, false);
+    await turn(busy.person.token, busy.device, true);
+  }
+}
 const quoted = (ids) => ids.map((id) => `'${id}'`).join(', ');
 
 /** The last sign-in on the device was so long ago: everyone's there, or one person's. */
@@ -143,6 +160,9 @@ export default async function ntfpush(f) {
   const s = suite('ntfpush', { sameDay: true });
   const { admin } = f.tokens;
   const keyOf = async (token) => (await api('GET', '/api/employees/me/preferences', token)).pushKey;
+
+  const looker = await newUser(admin, 'ntfpushlooker', ['Cook']);
+  busy = { person: looker, device: await deviceOf(looker) };
 
   let made = 0;
   /** Items that fall below «حد الطلب» in one save: 20 - 15 = 5, below 10. That is kind 11, for whoever may order. */
@@ -310,6 +330,15 @@ export default async function ntfpush(f) {
         await check();
         await gets(device, 1, `${when}: the trial of the day, and nothing more`);
         await gets(await deviceOf(keeper), 1, `${when}: the trial comes at any hour, for the person has just asked for it`);
+        const failing = newDevice();
+        await register(keeper.token, failing);
+        await answers(failing, { status: 503, times: 1 });
+        const before = pushLog().length;
+        await turn(keeper.token, failing, true);
+        await gets(failing, 1, `${when}: a trial that its server does not take`);
+        const said = pushLog().slice(before);
+        eq(said.map((l) => `${l.level} ${/given up/.test(l.text)}`).join(), 'fail true', `${when}: it is not tried again at night`);
+        await turn(keeper.token, failing, false);
       }, hours);
     }
   });
@@ -633,7 +662,217 @@ export default async function ntfpush(f) {
     eq((await mine(keeper.token, LOW_STOCK))[0].id, id, 'the notification stays');
   });
 
-  await s.proof(22, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
+  await s.proof(22, 'The push server keeps an undelivered push until the evening of its day and no longer, and knows one sent again by its mark', async () => {
+    const keeper = await newUser(admin, 'ntfpushttl', ['Storekeeper']);
+    const devices = [await deviceOf(keeper), await deviceOf(keeper)];
+    await low('ريحان');
+    // The stack's evening is midnight in Cairo.
+    const left = secondsOfToday();
+    const got = (await getEach(devices.map((d) => [d, 2]), 'the trial and the notification')).flat();
+    const { id } = (await mine(keeper.token, LOW_STOCK))[0];
+    for (const { payload, headers } of got) {
+      const ttl = Number(headers.ttl);
+      const until = payload.tag === 'trial' ? Math.min(3600, left) : left;
+      ok(ttl <= until + 1 && ttl > until - 60, `${payload.tag}: kept for ${headers.ttl} s, with ${left} s left of the day`);
+      ok(/^[A-Za-z0-9_-]{1,32}$/.test(headers.topic), `a mark that the push servers take: ${headers.topic}`);
+      ok(![id, keeper.id].some((known) => headers.topic.includes(known.replaceAll('-', '').slice(-12))), 'the mark says nothing');
+    }
+    eq(new Set(got.map((r) => r.headers.topic)).size, 4, 'each push has a mark of its own');
+  });
+
+  await s.proof(23, 'A device whose address is gone (404, 410) gets nothing more, until its page starts again with a new one: what the person chose is kept', async () => {
+    const keeper = await newUser(admin, 'ntfpushgone', ['Storekeeper']);
+    const [gone, unknown, stays] = [await deviceOf(keeper), await deviceOf(keeper), await deviceOf(keeper)];
+    await answers(gone, { status: 410 });
+    await answers(unknown, { status: 404 });
+    await low('مردقوش');
+    await getEach([gone, unknown, stays].map((d) => [d, 2]), 'each is asked once');
+    await low('إكليل');
+    await getEach([[gone, 2], [unknown, 2], [stays, 3]], 'then only the one that is there');
+    for (const device of [gone, unknown]) {
+      const before = { ...device };
+      device.renew();
+      eq((await register(keeper.token, device)).isOn, true, 'back with a new address: on, and nothing is asked');
+      await gets(device, 0, 'no second trial');
+      await gets(before, 2, 'nothing at the old one');
+    }
+    await low('زعتر');
+    await getEach([[gone, 1], [unknown, 1], [stays, 4]], 'all three');
+  });
+
+  /** Devices of `keeper` that were refused, and how many pushes each had then. */
+  const refused = [];
+  await s.proof(24, 'A refusal (400, 401, 403, 413) ends the push and keeps the device; the log has an error with the host and the status', async () => {
+    const keeper = await newUser(admin, 'ntfpushrefused', ['Storekeeper']);
+    const statuses = [400, 401, 403, 413];
+    const devices = [];
+    for (const status of statuses) {
+      devices.push(await deviceOf(keeper));
+      await answers(devices.at(-1), { status, times: 1 });
+    }
+    const before = pushLog().length;
+    await low('لبان');
+    await getEach(devices.map((d) => [d, 2]), 'each is asked once');
+    const errors = pushLog().slice(before).filter((l) => l.level === 'fail').map((l) => l.text);
+    for (const status of statuses) eq(errors.filter((text) => text.includes('push') && text.includes(String(status))).length, 1, `an error for ${status}`);
+    await low('مريمية');
+    await getEach(devices.map((d) => [d, 3]), 'the next one goes to all of them');
+    refused.push(...devices.map((d) => [d, 3]));
+  });
+
+  await s.proof(25, 'Too many, a server that fails and no answer are tried again: after a minute, or when the push server says, but not after the evening', async () => {
+    const keeper = await newUser(admin, 'ntfpushagain', ['Storekeeper']);
+    const until = Math.ceil(Date.now() / 1000) * 1000 + 25_000;
+    // The answer to the first try, and when the second comes: so many seconds after the first, or null for never.
+    const cases = [
+      ['a server that fails', { status: 503 }, 60],
+      ['no answer in 10 seconds', { status: 201, delayMs: 11_000 }, 70],
+      ['too many, in 5 seconds', { status: 429, headers: { 'retry-after': '5' } }, 5],
+      ['too many, in 80 seconds', { status: 429, headers: { 'retry-after': '80' } }, 80],
+      ['too many, at a time', { status: 429, headers: { 'retry-after': new Date(until).toUTCString() } }, (first) => (until - first) / 1000],
+      ['a time that is over', { status: 503, headers: { 'retry-after': new Date(until - 3600_000).toUTCString() } }, 60],
+      ['the evening is before the next try', { status: 503, delayMs: 5000 }, null],
+      ['the server wants more than the day has', { status: 503, headers: { 'retry-after': '90000' } }, null],
+    ].map(([what, answer, after]) => ({ what, answer, after }));
+    for (const c of cases) {
+      c.device = await deviceOf(keeper);
+      await answers(c.device, { ...c.answer, times: 1 });
+    }
+    await low('نعناع');
+    await getEach(cases.map((c) => [c.device, 2]), 'the first try');
+    sql(`update ntf."Pushes" set "UntilUtc" = now() + interval '30 seconds' where "What" = 1
+      and "DeviceId" = (select "Id" from ntf."Devices" where "Number" = '${cases.find((c) => c.what.startsWith('the evening')).device.number}')`);
+    await looking(100);
+
+    const wrong = [];
+    for (const { what, after, device } of cases) {
+      const [, first, second, ...more] = await received(device);
+      if (after === null) {
+        if (second) wrong.push(`${what}: tried again after ${(second.at - first.at) / 1000} s`);
+        continue;
+      }
+      if (!second || more.length > 0) {
+        wrong.push(`${what}: ${more.length + (second ? 2 : 1)} tries`);
+        continue;
+      }
+      const [came, asked] = [(second.at - first.at) / 1000, typeof after === 'function' ? after(first.at) : after];
+      if (came < asked - 0.5 || came > asked + 10) wrong.push(`${what}: after ${came} s, not ${asked}`);
+      eq(`${second.text} ${second.headers.topic}`, `${first.text} ${first.headers.topic}`, `${what}: the same push with the same mark`);
+      ok(Math.abs(Number(first.headers.ttl) - Number(second.headers.ttl) - came) <= 2, `${what}: kept until the same evening`);
+    }
+    eq(wrong.join(' / '), '', 'the second tries');
+    for (const [device, count] of refused) eq((await received(device)).length - count, 1, 'who was refused was asked nothing more than the new one');
+  });
+
+  await s.proof(26, 'After the first try and four more it is given up, with an error in the log', async () => {
+    const keeper = await newUser(admin, 'ntfpushgivenup', ['Storekeeper']);
+    const device = await deviceOf(keeper);
+    await answers(device, { status: 500 });
+    const before = pushLog().length;
+    await low('كراث');
+    await gets(device, 2, 'the first try');
+    const { id } = (await mine(keeper.token, LOW_STOCK))[0];
+    const errors = () => pushLog().slice(before).filter((l) => l.level === 'fail' && l.text.includes('500')).length;
+    for (let tries = 2; tries <= 5; tries += 1) {
+      eq(errors(), 0, 'no error while it is still tried');
+      comeDue([id]);
+      await looking(2);
+      await gets(device, tries + 1, `try ${tries}`);
+    }
+    eq(errors(), 1, 'an error');
+    comeDue([id]);
+    await looking(2);
+    await gets(device, 6, 'no sixth try');
+    await answers(device, { status: 201 });
+    await low('كرفس');
+    await gets(device, 7, 'the next one');
+  });
+
+  await s.proof(27, 'Not tried again when it is solved, read, or for nobody there any more', async () => {
+    const cases = ['it is solved', 'they read it', 'they left by the button', 'nothing changed'].map((what) => ({ what }));
+    for (const c of cases) {
+      c.person = await newUser(admin, 'ntfpushdone', ['Storekeeper']);
+      c.device = await deviceOf(c.person);
+    }
+    const [solved, read, left, kept] = cases;
+    const fails = (c) => answers(c.device, { status: 503, times: 1 });
+    const first = async (c) => { c.push = (await mine(c.person.token, LOW_STOCK))[0].id; };
+
+    await fails(solved);
+    const [item] = await low('سمسم');
+    await getEach(cases.map((c) => [c.device, 2]), 'the first item');
+    await first(solved);
+    for (const c of [read, left, kept]) await fails(c);
+    await low('حبة البركة');
+    await getEach(cases.map((c) => [c.device, 3]), 'the second');
+    for (const c of [read, left, kept]) await first(c);
+
+    await f.receipt(f.ids.main, [[item.id, 20, 1]]);
+    await waitFor(async () => (await mine(solved.person.token, LOW_STOCK)).find((n) => n.id === solved.push).isDone, '«تم»', 30000);
+    await api('PUT', `${LIST}/${read.push}/read`, read.person.token, undefined, [204]);
+    await pause(left.person.token, left.device);
+    comeDue(cases.map((c) => c.push));
+    await looking(3);
+    eq((await gets(kept.device, 4, 'the one that still waits')).at(-1).payload.tag, kept.push, 'the same again');
+    const wrong = [];
+    for (const c of [solved, read, left]) if ((await received(c.device)).length !== 3) wrong.push(c.what);
+    eq(wrong.join(' / '), '', 'who got it again all the same');
+  });
+
+  await s.proof(28, 'A server that stops in the middle loses no push, and one sent twice has the same mark', async () => {
+    const keeper = await newUser(admin, 'ntfpushrestart', ['Storekeeper']);
+    const [held, waits] = [await deviceOf(keeper), await deviceOf(keeper)];
+    await answers(held, { status: 201, delayMs: 60_000, times: 1 });
+    await answers(waits, { status: 503, times: 1 });
+    const before = pushLog().length;
+    await low('شمر');
+    await getEach([[held, 2], [waits, 2]], 'the first try');
+    restart('hours', ...DAY); // its hours are the same, so it only stops and starts
+    eq(pushLog().slice(before).filter((l) => l.text.includes('no answer')).length, 0, 'it stopped before the answer was late');
+    await looking(70);
+    for (const [device, what] of [[held, 'the push it was sending'], [waits, 'the push that waited for its second try']]) {
+      const [, first, second] = await gets(device, 3, `${what}, once more`);
+      eq(`${second.text} ${second.headers.topic}`, `${first.text} ${first.headers.topic}`, `${what}: the same mark`);
+    }
+  });
+
+  await s.proof(29, 'The deploy check says how many pushes were sent and refused in the last day', async () => {
+    const cook = await newUser(admin, 'ntfpushcounted', ['Cook']);
+    // As deploy/checks.sh does after a deploy: stack.sh runs the same SQL.
+    const counted = () => {
+      const { stdout } = stack('checks');
+      const line = stdout.split('\n').find((l) => l.includes('web push')) ?? fail(`no line about push: ${stdout}`);
+      const [, sent, refusals, gone] = /in the last day: (\d+) sent, (\d+) refused or given up, (\d+) for a device that is gone/.exec(line) ?? fail(line);
+      return [sent, refusals, gone].map(Number);
+    };
+    await deviceOf(cook);
+    const before = counted();
+    for (const status of [201, 201, 201, 403, 413, 410]) {
+      const device = newDevice();
+      await register(cook.token, device);
+      turnedOn(cook, device);
+      await answers(device, { status, times: 1 });
+      await turn(cook.token, device, true);
+      await gets(device, 1, `the trial that is answered ${status}`);
+    }
+    eq(counted().map((n, i) => n - before[i]).join(), '3,2,1', 'more than before: sent, refused, gone');
+    // A day later they are not counted: only the rows of these devices are older.
+    sql(`update ntf."Pushes" set "EndedAtUtc" = "EndedAtUtc" - interval '1 day' where "EmployeeId" = '${cook.id}'`);
+    eq(counted().map((n, i) => n - before[i]).join(), '-1,0,0', 'the last day only');
+  });
+
+  await s.proof(30, 'The log of the whole run holds no push address, key or text', async () => {
+    const log = apiLog();
+    ok(pushLog().length > 0, 'it does tell of pushes');
+    ok(log.includes('push server'), 'and is searched as it is written');
+    const texts = [...new Set([...TEXTS, ...GENERAL_TEXTS].map(([, text]) => text)), 'الإشعارات تعمل على هذا الجهاز.', 'لديك إشعاران', 'إشعارات جديدة', 'إشعارًا جديدًا'];
+    const known = { 'an address or a key of a device': deviceSecrets(), 'our private key': [pushPrivateKey()], 'a text': texts };
+    const found = Object.entries(known).flatMap(([what, all]) => all.filter((secret) => log.includes(secret)).map(() => what));
+    eq([...new Set(found)].join(' / '), '', 'found in the log');
+    ok(known['an address or a key of a device'].length > 0 && known['our private key'][0].length === 43, 'there was something to look for');
+  });
+
+  await s.proof(31, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
     const keeper = await newUser(admin, 'ntfpushnokey', ['Storekeeper']);
     const device = await deviceOf(keeper);
     try {
