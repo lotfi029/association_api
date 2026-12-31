@@ -352,6 +352,12 @@
   <data name="MealBatch.NotFound" xml:space="preserve">
     <value>Meal batch was not found.</value>
   </data>
+  <data name="MealWaste.NotFound" xml:space="preserve">
+    <value>Meal waste was not found.</value>
+  </data>
+  <data name="MaterialOut.NotFound" xml:space="preserve">
+    <value>The return or write-off was not found.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>Meal batch was not found.</value>
   </data>

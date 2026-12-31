@@ -364,6 +364,12 @@
   <data name="MealBatch.NotFound" xml:space="preserve">
     <value>لم يتم العثور على دفعة الوجبات.</value>
   </data>
+  <data name="MealWaste.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الهدر.</value>
+  </data>
+  <data name="MaterialOut.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المرتجع أو الإتلاف.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>لم يتم العثور على دفعة الوجبات.</value>
   </data>

@@ -17,9 +17,13 @@ public sealed class SelectedExport(IOrganizationBrandingSource branding, TimePro
     private const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     /// <summary>Reads every document through the module's own single read, so each answers for its scope and its type.</summary>
-    public async Task<Result<IReadOnlyList<TDetail>>> ReadAsync<TQuery, TDetail>(
+    public Task<Result<IReadOnlyList<TDetail>>> ReadAsync<TQuery, TDetail>(
         ISelectedExportQuery query, IQueryHandler<TQuery, TDetail> one, Func<Guid, TQuery> ask, CancellationToken ct)
-        where TQuery : IQuery<TDetail>
+        where TQuery : IQuery<TDetail> =>
+        ReadAsync(query, id => one.HandleAsync(ask(id), ct));
+
+    /// <summary>The same, where a document has no single read of its own: <paramref name="one"/> answers 404 for one the caller may not open.</summary>
+    public async Task<Result<IReadOnlyList<TDetail>>> ReadAsync<TDetail>(ISelectedExportQuery query, Func<Guid, Task<Result<TDetail>>> one)
     {
         if (query.Format == "xlsx" && !user.HasPermission(sheetPermission))
         {
@@ -29,7 +33,7 @@ public sealed class SelectedExport(IOrganizationBrandingSource branding, TimePro
         var details = new List<TDetail>();
         foreach (Guid id in query.Ids!.Distinct())
         {
-            Result<TDetail> detail = await one.HandleAsync(ask(id), ct);
+            Result<TDetail> detail = await one(id);
             if (detail.IsFailure)
             {
                 return Result.Failure<IReadOnlyList<TDetail>>(detail.Error);

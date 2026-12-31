@@ -4,6 +4,8 @@ namespace Kitchen.Domain.Errors;
 
 internal static class MealWasteErrors
 {
+    public static readonly Error NotFound = Error.NotFound("MealWaste.NotFound", "Meal waste was not found.");
+
     public static readonly Error BatchNotFound = Error.NotFound("MealWaste.BatchNotFound", "Meal batch was not found.");
 
     public static readonly Error InsufficientStock = Error.Conflict(

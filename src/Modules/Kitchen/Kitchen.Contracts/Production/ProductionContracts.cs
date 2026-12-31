@@ -182,7 +182,7 @@ public sealed record ReceivedTransferItem(
     Guid DocumentLineId, Guid ItemId, decimal SentQty, decimal ReceivedQty, decimal? Rate, decimal TransitLossQty, decimal? TransitLossValue);
 
 /// <summary>The kitchen's transfers (Draft = waiting for Inventory to dispatch, InTransit = to receive, Submitted = received).</summary>
-public sealed record GetKitchenTransfersQuery(Guid? LineId) : IQuery<IReadOnlyList<KitchenTransferItem>>;
+public sealed record GetKitchenTransfersQuery(Guid? LineId, Guid? DocumentId = null) : IQuery<IReadOnlyList<KitchenTransferItem>>;
 
 public sealed record KitchenTransferItem(
     Guid DocumentId, string Number, string Status, Guid? SourceWarehouseId, Guid MaterialRequestId, string MaterialRequestNumber, Guid? LineId,

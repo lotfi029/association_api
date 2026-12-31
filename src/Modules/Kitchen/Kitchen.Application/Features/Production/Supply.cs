@@ -234,6 +234,11 @@ internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenSt
             rows = rows.Where(r => r.LineId == l);
         }
 
+        if (query.DocumentId is { } document)
+        {
+            rows = rows.Where(r => r.TransferDocumentId == document);
+        }
+
         var requests = await rows.AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).Take(500)
             .Select(r => new { r.Id, r.Number, r.LineId, TransferId = r.TransferDocumentId!.Value }).ToListAsync(ct);
         List<Guid> lineIds = [.. requests.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
