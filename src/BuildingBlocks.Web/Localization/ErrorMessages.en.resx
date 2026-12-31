@@ -3501,4 +3501,13 @@
   <data name="Notification.KindNotFound" xml:space="preserve">
     <value>The notification kind was not found.</value>
   </data>
+  <data name="Push.Off" xml:space="preserve">
+    <value>Notifications on a device are not available.</value>
+  </data>
+  <data name="Push.DeviceNotFound" xml:space="preserve">
+    <value>The device was not found. Reload the page.</value>
+  </data>
+  <data name="Push.AddressRefused" xml:space="preserve">
+    <value>This browser does not support notifications on the device.</value>
+  </data>
 </root>

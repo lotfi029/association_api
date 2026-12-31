@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Notifications.Contracts.Waiting;
 using Notifications.Domain;
+using Notifications.Infrastructure.Pushing;
 using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Infrastructure.Check;
@@ -20,6 +21,8 @@ internal sealed class NotificationCheck(
     PeopleReach reach,
     IKindRules kinds,
     DailyDeletion deletion,
+    PushQueue pushes,
+    PushSignal pushSignal,
     TimeProvider timeProvider,
     IOptions<NotificationOptions> options,
     ILogger<NotificationCheck> logger)
@@ -120,6 +123,7 @@ internal sealed class NotificationCheck(
 
         db.Matters.AddRange(changes.Opened);
         db.Notifications.AddRange(changes.Sent);
+        bool arePushed = await pushes.AddAsync(changes.Sent, now, ct);
 
         // Only the kinds that were answered: one that failed has its morning at the next check that succeeds.
         var today = DateOnly.FromDateTime(localNow);
@@ -141,6 +145,11 @@ internal sealed class NotificationCheck(
         await deletion.RunAsync(state, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (arePushed)
+        {
+            pushSignal.Nudge();
+        }
+
         Took("writing", ref phase);
         Took("the whole check", ref began);
         return null;

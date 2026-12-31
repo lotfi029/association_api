@@ -1,0 +1,99 @@
+namespace Notifications.Domain;
+
+/// <summary>One browser on one computer or phone, or the app on an iPhone's home screen (association_docs#306). It has one owner at a time:
+/// the last employee whose page started there. What an earlier owner chose is kept.</summary>
+internal sealed class Device
+{
+    private readonly List<DeviceEmployee> _employees = [];
+
+    private Device()
+    {
+    }
+
+    public Device(Guid number, PushAddress address)
+    {
+        Id = Guid.CreateVersion7();
+        IsNow(number, address);
+    }
+
+    public Guid Id { get; private init; }
+
+    /// <summary>A random number the browser keeps. It says nothing about the person.</summary>
+    public Guid Number { get; private set; }
+
+    /// <summary>Where the push server of the browser's maker takes a push for it. Never written to the log.</summary>
+    public string Endpoint { get; private set; } = null!;
+
+    /// <summary>The device's public key, and the secret it shares with us: a push is sealed with both, so only the device reads it.</summary>
+    public string P256dh { get; private set; } = null!;
+
+    public string Auth { get; private set; } = null!;
+
+    public IReadOnlyCollection<DeviceEmployee> Employees => _employees;
+
+    /// <summary>A browser renews its address now and then, and one whose storage was cleared has a new number.</summary>
+    public void IsNow(Guid number, PushAddress address) => (Number, Endpoint, P256dh, Auth) = (number, address.Endpoint, address.P256dh, address.Auth);
+
+    /// <summary>The person's page started there: the device is theirs, and nobody else's.</summary>
+    public DeviceEmployee TakenBy(Guid employeeId, DateTimeOffset atUtc)
+    {
+        DeviceEmployee? mine = _employees.Find(e => e.EmployeeId == employeeId);
+        if (mine is null)
+        {
+            mine = new DeviceEmployee(Id, employeeId);
+            _employees.Add(mine);
+        }
+
+        foreach (DeviceEmployee other in _employees)
+        {
+            other.Owns(other == mine);
+        }
+
+        mine.SignedIn(atUtc);
+        return mine;
+    }
+}
+
+/// <summary>What a browser gives to be reached at.</summary>
+internal sealed record PushAddress(string Endpoint, string P256dh, string Auth);
+
+/// <summary>What one employee chose on one device.</summary>
+internal sealed class DeviceEmployee
+{
+    private DeviceEmployee()
+    {
+    }
+
+    public DeviceEmployee(Guid deviceId, Guid employeeId)
+    {
+        DeviceId = deviceId;
+        EmployeeId = employeeId;
+    }
+
+    public Guid DeviceId { get; private init; }
+    public Guid EmployeeId { get; private init; }
+
+    /// <summary>They pressed «تفعيل». Off until then.</summary>
+    public bool IsOn { get; private set; }
+
+    /// <summary>They left by the sign-out button. Nothing pauses a device yet (association_docs#309).</summary>
+    public bool IsPaused { get; private set; }
+
+    /// <summary>The last time their page started there, signed in. A session lasts 10 hours at most, so it is as good as the sign-in itself.</summary>
+    public DateTimeOffset LastSignInAtUtc { get; private set; }
+
+    /// <summary>They are the last who signed in there: only they get pushes on it.</summary>
+    public bool IsOwner { get; private set; }
+
+    public void Owns(bool isOwner) => IsOwner = isOwner;
+
+    public void SignedIn(DateTimeOffset atUtc) => LastSignInAtUtc = atUtc;
+
+    /// <summary>True when that changed something.</summary>
+    public bool Turn(bool isOn)
+    {
+        bool changed = IsOn != isOn;
+        IsOn = isOn;
+        return changed;
+    }
+}

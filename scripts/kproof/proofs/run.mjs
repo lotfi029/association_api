@@ -107,6 +107,7 @@ import ntfkm from './ntfkm.mjs';
 import ntffin from './ntffin.mjs';
 import ntfemp from './ntfemp.mjs';
 import ntfopen from './ntfopen.mjs';
+import ntfpush from './ntfpush.mjs';
 import { apiLogCount } from './finlib.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
@@ -143,7 +144,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, exb1, exk1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale, ntf, ntfset, ntfinv, ntfrcv, ntffam, ntfspn, ntfkl, ntfkm, ntffin, ntfemp, ntfopen };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, exb1, exk1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale, ntf, ntfset, ntfinv, ntfrcv, ntffam, ntfspn, ntfkl, ntfkm, ntffin, ntfemp, ntfopen, ntfpush };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

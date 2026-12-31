@@ -1,5 +1,8 @@
 // What the runners of the notification center share (association_docs#292). Each ticket's kinds have a runner of their own beside
 // `ntf` (the center itself, kind 11, mornings by lending, and what happens after «تم»), so that one is run alone while it is built.
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { PG_CONTAINER } from '../../lib/psql.mjs';
 import { api, dayOffset, sql, sql1, waitFor } from './lib.mjs';
 
 export const LIST = '/api/notifications';
@@ -36,4 +39,12 @@ export async function morning(...kinds) {
   await waitFor(
     () => sql1(`select count(*) from ntf."Mornings" where "Kind" in (${kinds.join(', ')}) and "ToldOn" = date '${dayOffset(0)}'`) === String(kinds.length),
     'the morning', 30000);
+}
+
+/** Starts the stack's API again in another state: `restart('bell', 'admins')`, `restart('push', 'off')`. The proofs that count lines of its
+ *  log cannot run after it in the same prove. */
+export function restart(command, state) {
+  const stack = execFileSync('docker', ['inspect', '--format', '{{index .Config.Labels "ams.stack"}}', PG_CONTAINER], { encoding: 'utf8' }).trim();
+  if (!stack) throw new Error('this starts the API again: it runs on a test stack only (scripts/kproof/stack/stack.sh)');
+  execFileSync('bash', [fileURLToPath(new URL('../stack/stack.sh', import.meta.url)), command, state, '--name', stack], { encoding: 'utf8' });
 }

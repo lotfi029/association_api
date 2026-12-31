@@ -15,6 +15,8 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
     public DbSet<KindStart> KindStarts => Set<KindStart>();
     public DbSet<KindOff> KindsOff => Set<KindOff>();
     public DbSet<KindDays> Days => Set<KindDays>();
+    public DbSet<Device> Devices => Set<Device>();
+    public DbSet<Push> Pushes => Set<Push>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
