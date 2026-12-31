@@ -6,17 +6,17 @@ namespace Hr.Contracts.Auth;
 /// here - pre-authentication, there is no caller identity yet to scope against.
 /// <para>SEC-3: <see cref="ClientIp"/> is set by the endpoint from the connection (after the
 /// trusted proxy headers), never from the request body; it keys the per-address sign-in throttle.</para></summary>
-public sealed record LoginCommand(string UserNameOrEmail, string Password, string? ClientIp = null) : ICommand<AuthTokenResponse>;
+public sealed record LoginCommand(string UserNameOrEmail, string Password, string? ClientIp = null) : ICommand<AuthTokenResponse>, IQuietCommand;
 
 /// <summary>Rotates a refresh token: the presented token is revoked and replaced atomically with
 /// a new (access, refresh) pair. Presenting an already-rotated (reused) token revokes every active
 /// token of the employee, unless it is a short retry after a lost answer or lost a race - see the
 /// handler's own remarks.</summary>
-public sealed record RefreshTokenCommand(string RefreshToken) : ICommand<AuthTokenResponse>;
+public sealed record RefreshTokenCommand(string RefreshToken) : ICommand<AuthTokenResponse>, IQuietCommand;
 
 /// <summary>Logout. SEC-3: the token comes from the caller's own HttpOnly cookie, so this can only
 /// ever end the session that cookie belongs to - every token of that session is revoked.</summary>
-public sealed record RevokeTokenCommand(string RefreshToken) : ICommand;
+public sealed record RevokeTokenCommand(string RefreshToken) : ICommand, IQuietCommand;
 
 /// <summary>FR-ACT-006. Self-service - <see cref="EmployeeId"/> is resolved from the
 /// authenticated caller's own claims by the endpoint, never client-supplied, so this can only

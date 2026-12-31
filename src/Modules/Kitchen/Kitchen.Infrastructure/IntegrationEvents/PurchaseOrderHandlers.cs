@@ -15,6 +15,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Kitchen.Infrastructure.IntegrationEvents;
 
+/// <summary>Marks the lines whose order was cancelled or came short (association_docs#301). Readiness runs after it and takes the mark off
+/// a line that has nothing left to buy, as it does later when its materials are ordered or come another way. Under the readiness lock.</summary>
+internal static class PurchaseCutShort
+{
+    public static async Task MarkAsync(KitchenDbContext db, HashSet<Guid> lineIds, DateTime now, CancellationToken ct)
+    {
+        foreach (ProductionLine line in lineIds.Count == 0 ? [] : await db.ProductionLines.Where(l => lineIds.Contains(l.Id)).ToListAsync(ct))
+        {
+            line.MarkPurchaseCutShort(now);
+        }
+    }
+}
+
 /// <summary>
 /// KV2-K6 (BRD SU-5, SU-6): a PO raised for a kitchen production line made progress - every purchase receipt (PR) against it is
 /// reconciled into the line's <c>Received</c> movements (and <c>ReceiptCancelled</c> for a receipt cancelled in Inventory), the
@@ -132,24 +145,32 @@ internal sealed class PurchaseOrderReceivedHandler(
         var transferStatus = (await stock.GetDocumentsAsync(
                 [.. requests.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
             .ToDictionary(d => d.DocumentId, d => d.Status);
+        HashSet<Guid> cutShort = [];
         foreach (MaterialRequest request in requests.Where(r => r.Status != MaterialRequestStatus.Cancelled))
         {
             List<MaterialRequestLine> own = [.. rows.Where(r => r.RequestId == request.Id)];
             // A received (or cancelled) transfer is done even when it arrived short - the shortfall is transit loss on the ST.
             bool transferDone = request.TransferDocumentId is not { } transfer
                 || transferStatus.GetValueOrDefault(transfer) is "Submitted" or "Cancelled";
+            // The order brings nothing more, and not all that was bought came: closed short, or received after it was made smaller.
+            if (@event.IsFullyReceived && own.Any(r => r.PurchaseOpenQty > 0))
+            {
+                cutShort.Add(request.LineId!.Value);
+            }
+
             request.SetFulfilment(
                 complete: transferDone && (@event.IsFullyReceived || own.All(r => r.PurchaseOpenQty == 0)),
                 any: own.Any(r => r.PurchaseReceivedQty > 0 || r.ReceivedQty > 0));
         }
 
+        await PurchaseCutShort.MarkAsync(db, cutShort, now, ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
 }
 
 /// <summary>KV2-K6: a kitchen line's PO was cancelled in Inventory - its purchase part is no longer on its way, so readiness runs
 /// (the line goes back to AwaitingMaterials unless the store covers it). Stages only; the readiness lock first.</summary>
-internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : IIntegrationEventHandler<PurchaseOrderCancelled>
 {
     public async Task HandleAsync(PurchaseOrderCancelled @event, CancellationToken ct)
@@ -172,6 +193,8 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
             request.SetFulfilment(complete: transferDone, any: any);
         }
 
+        await PurchaseCutShort.MarkAsync(db, [.. requests.Where(r => r.LineId is not null).Select(r => r.LineId!.Value)], time.GetUtcNow().UtcDateTime, ct);
+
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
 }
@@ -181,7 +204,7 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
 /// first, the one that asked - so they stop counting as on their way; a request left with nothing to wait for is rejected with
 /// the reason (nothing arrived) or settled. Readiness runs, so the line can be bought for again. Never throws for a business
 /// reason; the readiness lock first. Stages only.</summary>
-internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : IIntegrationEventHandler<KitchenPurchaseLinesNotOrdered>
 {
     public async Task HandleAsync(KitchenPurchaseLinesNotOrdered @event, CancellationToken ct)
@@ -239,6 +262,9 @@ internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db,
 
             request.SetFulfilment(complete: true, any: any);
         }
+
+        await PurchaseCutShort.MarkAsync(
+            db, [.. requests.Where(r => touched.Contains(r.Id) && r.LineId is not null).Select(r => r.LineId!.Value)], time.GetUtcNow().UtcDateTime, ct);
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }

@@ -60,6 +60,7 @@ public static class ModuleCqrsRegistration
         // AddOutbox() always runs first (from DI.cs's AddApi), so this TryAdd is a no-op there and every
         // module still shares the exact same OutboxProcessor-observed signal.
         services.TryAddSingleton<OutboxSignal>();
+        services.TryAddSingleton<SaveSignal>();
 
         services.Scan(scan => scan.FromAssemblies(assembly)
             .AddClasses(classes => classes.AssignableTo(typeof(ICommandHandler<>)), publicOnly: false)

@@ -43,7 +43,8 @@ internal sealed class InboxDedupeDecorator<TContext, TEvent>(
     IIntegrationEventHandler<TEvent> innerHandler,
     DomainEventDispatcher<TContext> dispatcher,
     TContext dbContext,
-    OutboxSignal signal)
+    OutboxSignal signal,
+    SaveSignal saves)
     : IIntegrationEventHandler<TEvent>
     where TContext : DbContext
     where TEvent : IIntegrationEvent
@@ -75,5 +76,6 @@ internal sealed class InboxDedupeDecorator<TContext, TEvent>(
         // enqueued further outbox rows via db.Outbox().Enqueue(...); this is what wakes the processor
         // for those, instead of waiting out the fallback interval.
         signal.Nudge();
+        saves.Nudge();
     }
 }

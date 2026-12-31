@@ -20,6 +20,8 @@ internal sealed class ItemReorderLevel : IAuditable
     public Guid ItemId { get; private set; }
     public Guid WarehouseId { get; private set; }
     public decimal MinQty { get; private set; }
+
+    /// <summary>Written by the low-stock job that is gone (association_docs#293); nothing reads or writes it. The column stays (BR-007).</summary>
     public DateTime? LowStockNotifiedAt { get; private set; }
 
     public static Result<ItemReorderLevel> Create(Guid itemId, Guid warehouseId, decimal minQty)
@@ -42,8 +44,4 @@ internal sealed class ItemReorderLevel : IAuditable
         MinQty = minQty;
         return Result.Success();
     }
-
-    public void MarkLowStockNotified(DateTime atUtc) => LowStockNotifiedAt = atUtc;
-
-    public void ClearLowStockNotification() => LowStockNotifiedAt = null;
 }

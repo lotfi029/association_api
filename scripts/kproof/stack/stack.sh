@@ -7,6 +7,10 @@
 #   stack.sh prove <runner...>                  API proofs: sec3, frd, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
 #   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
+#   stack.sh year  [fill|measure]               a year of work in the database, then the times of the notification check and of the calls a
+#                                               page makes (scripts/kproof/ntf-year); both without a word. Then take the stack down
+#   stack.sh bell  <all|admins>                 starts the API again with the notification center open for all, as after up, or for
+#                                               «مدير النظام» alone
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
 #   stack.sh down                               removes this stack: containers, volumes, network, images, secrets, output
 #
@@ -17,6 +21,7 @@
 #
 # Secrets are random for each stack, in ~/.ams-stacks/<name>/stack.env (mode 600), and are never printed. Logs and proof output are
 # in ~/.ams-stacks/<name>/out. AMS_EXTRA_CA=<pem> builds behind a proxy that opens TLS.
+# AMS_MORNING_HOUR=<0-23> for `up` is the hour of the morning notifications; 0 without it, so that a proof has them at any time.
 # Everything stays on this machine: Docker elsewhere is refused, and there is no address to give. Never for production.
 
 set -euo pipefail
@@ -338,6 +343,37 @@ checks() {
   [ "$failed" = 0 ] || die "a check failed"
 }
 
+# The rows of `year` do not add up across the modules: no other proof and no check runs on this stack after it.
+year() {
+  local step
+  load; proof_env
+  for step in "${args[@]:-fill measure}"; do
+    for step in $step; do
+      [[ "$step" =~ ^(fill|measure)$ ]] || die "year: fill or measure"
+      AMS_STACK_API="$(container backend)" node "$(node_path "$STACK_API/scripts/kproof/ntf-year/$step.mjs")" 2>&1 | tee "$OUT/year-$step.txt"
+    done
+  done
+}
+
+# The API's container is made anew from its image: code that was only copied into the old one is gone, and a proof that counts lines of
+# its log cannot run after this in the same prove.
+bell() {
+  local open id
+  case "${args[*]}" in
+    all) open=true ;;
+    admins) open=false ;;
+    *) die "bell: all or admins" ;;
+  esac
+  load
+  id="$(container backend)"
+  AMS_MORNING_HOUR="$(docker exec "$id" printenv Notifications__MorningHour)"
+  export AMS_MORNING_HOUR AMS_OPEN_FOR_ALL="$open"
+  mkdir -p "$OUT"
+  logged bell.log compose up -d --no-deps --no-build backend
+  wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
+  log "$NAME: the notification center is open for ${args[0]}, after ${SECONDS}s"
+}
+
 logs() {
   if [ ${#args[@]} -eq 0 ]; then save_logs; return; fi
   local id
@@ -365,7 +401,7 @@ down() {
 }
 
 case "$command" in
-  up|seed|prove|walk|checks|logs|down) local_docker; "$command" ;;
+  up|seed|prove|walk|checks|year|bell|logs|down) local_docker; "$command" ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "unknown command $command" ;;
 esac

@@ -11,6 +11,7 @@
     <!-- LH: the letterhead values every export prints (IOrganizationBrandingSource). -->
     <ProjectReference Include="..\..\..\BuildingBlocks.Documents\BuildingBlocks.Documents.csproj" />
     <ProjectReference Include="..\Hr.Contracts\Hr.Contracts.csproj" />
+    <ProjectReference Include="..\..\Notifications\Notifications.Contracts\Notifications.Contracts.csproj" />
     <ProjectReference Include="..\Hr.Domain\Hr.Domain.csproj" />
     <!-- H8 finding: this was missing from every real project since B2 - AMS0001/AMS0002 were
          verified only against scratch projects that added this reference temporarily and were

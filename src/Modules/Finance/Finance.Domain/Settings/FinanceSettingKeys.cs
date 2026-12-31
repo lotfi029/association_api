@@ -34,6 +34,10 @@ internal static class FinanceSettingKeys
     /// existing row stays (BR-007).</summary>
     public const string EntriesOpeningBalancesUntil = "Finance.Entries.OpeningBalancesUntil";
 
+    /// <summary>How many days an account may go without a cash count or a bank check before it is asked for (default 30): on the finance
+    /// home, in the accounts list and in the notifications.</summary>
+    public const string AccountsCheckAfterDays = "Finance.Accounts.CheckAfterDays";
+
     /// <summary>The account every money need starts with: an account id or <see cref="NoDate"/> (not set).</summary>
     public const string NeedsDefaultAccountId = "Finance.Needs.DefaultAccountId";
 

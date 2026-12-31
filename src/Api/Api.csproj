@@ -44,6 +44,8 @@
     <ProjectReference Include="..\Modules\Kitchen\Kitchen.Application\Kitchen.Application.csproj" />
     <ProjectReference Include="..\Modules\Finance\Finance.Infrastructure\Finance.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Finance\Finance.Application\Finance.Application.csproj" />
+    <ProjectReference Include="..\Modules\Notifications\Notifications.Infrastructure\Notifications.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Notifications\Notifications.Application\Notifications.Application.csproj" />
   </ItemGroup>
 
 </Project>

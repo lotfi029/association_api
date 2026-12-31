@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Notifications.Contracts.Waiting;
 
 namespace Kitchen.Infrastructure;
 
@@ -39,6 +40,7 @@ internal sealed class KitchenModule : IModule
         services.AddHostedService<Jobs.MealExpiryJob>(); // KV2-K8 (MB-6)
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
+        services.AddWaitingSources(Assembly.Load("Kitchen.Application")); // association_docs#292: what waits here, for the notifications
 
         services.AddModuleIntegrationEvents<KitchenDbContext>(typeof(KitchenModule).Assembly);
 

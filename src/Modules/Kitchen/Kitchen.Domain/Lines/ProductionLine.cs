@@ -52,6 +52,10 @@ internal sealed class ProductionLine : Entity, IAuditable
     public DateTime? LastRunAtUtc { get; private set; }
     public DateTime? ClosedAtUtc { get; private set; }
 
+    /// <summary>When an order for this line's materials was cancelled or came short (association_docs#301): what it was to bring is no
+    /// longer on its way. Cleared by readiness once nothing is left to buy.</summary>
+    public DateTime? PurchaseCutShortAtUtc { get; private set; }
+
     public bool IsOpen => Status is not (ProductionLineStatus.Produced or ProductionLineStatus.ClosedShort or ProductionLineStatus.Cancelled);
 
     public bool IsApproved => ApprovedAtUtc is not null && IsOpen;
@@ -110,6 +114,10 @@ internal sealed class ProductionLine : Entity, IAuditable
         NameAr = name;
         return Result.Success();
     }
+
+    public void MarkPurchaseCutShort(DateTime atUtc) => PurchaseCutShortAtUtc ??= atUtc;
+
+    public void ClearPurchaseCutShort() => PurchaseCutShortAtUtc = null;
 
     /// <summary>Plan A2: the line's notes; blank clears them.</summary>
     public Result SetNotes(string? notes)

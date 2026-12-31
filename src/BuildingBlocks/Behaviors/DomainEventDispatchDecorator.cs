@@ -36,7 +36,8 @@ internal static class DomainEventDispatchDecorator<TContext> where TContext : Db
         ICommandHandler<TCommand, TResponse> innerHandler,
         DomainEventDispatcher<TContext> dispatcher,
         TContext dbContext,
-        OutboxSignal signal)
+        OutboxSignal signal,
+        SaveSignal saves)
         : ICommandHandler<TCommand, TResponse>
         where TCommand : ICommand<TResponse>
     {
@@ -55,6 +56,10 @@ internal static class DomainEventDispatchDecorator<TContext> where TContext : Db
                 // Most commands enqueue nothing, so this is a cheap no-op call most of the time; the
                 // ones that do call db.Outbox().Enqueue(...) are what this exists for.
                 signal.Nudge();
+                if (command is not IQuietCommand)
+                {
+                    saves.Nudge();
+                }
             }
             else
             {
@@ -69,7 +74,8 @@ internal static class DomainEventDispatchDecorator<TContext> where TContext : Db
         ICommandHandler<TCommand> innerHandler,
         DomainEventDispatcher<TContext> dispatcher,
         TContext dbContext,
-        OutboxSignal signal)
+        OutboxSignal signal,
+        SaveSignal saves)
         : ICommandHandler<TCommand>
         where TCommand : ICommand
     {
@@ -88,6 +94,10 @@ internal static class DomainEventDispatchDecorator<TContext> where TContext : Db
                 // Most commands enqueue nothing, so this is a cheap no-op call most of the time; the
                 // ones that do call db.Outbox().Enqueue(...) are what this exists for.
                 signal.Nudge();
+                if (command is not IQuietCommand)
+                {
+                    saves.Nudge();
+                }
             }
             else
             {

@@ -2,7 +2,7 @@
 # DEPLOY-API: the one-shot migrate step. Applies, in order, each with
 #   psql -v ON_ERROR_STOP=1 --single-transaction
 #   1. 00-bootstrap.sql   the ams_app role and default privileges
-#   2. sql/NN-<Context>.sql  the 7 idempotent EF scripts, in MIGRATION_CONTEXTS order (one transaction per context)
+#   2. sql/NN-<Context>.sql  the 8 idempotent EF scripts, in MIGRATION_CONTEXTS order (one transaction per context)
 #   3. 99-grants.sql       schema USAGE + row privileges for ams_app, ledgers insert-only
 # Exits non-zero on the first failure; nothing after it runs. Needs PGHOST, PGUSER, PGPASSWORD, PGDATABASE (the
 # superuser) and DB_APP_PASSWORD. Never prints a password.
@@ -81,7 +81,7 @@ for f in "$DIR"/sql/[0-9][0-9]-*.sql; do
   apply "$f"
   count=$((count + 1))
 done
-[ "$count" -eq 7 ] || { log "ERROR: expected 7 migration scripts, found $count"; exit 1; }
+[ "$count" -eq 8 ] || { log "ERROR: expected 8 migration scripts, found $count"; exit 1; }
 apply "$DIR/99-grants.sql"
 after="$(history_count)"
 log "done: $count scripts, migrations applied $before -> $after ($((after - before)) new)"

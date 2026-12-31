@@ -97,6 +97,8 @@ internal static class FinanceSeeder
                 "Rev. 2 (SR-5.1): days from registration to the execution date of a new loan."),
             (FinanceSettingKeys.LoansLateGraceDays, "5",
                 "Rev. 2 (SR-5.1): grace days before a loan installment counts as late (applies to every loan on read)."),
+            (FinanceSettingKeys.AccountsCheckAfterDays, "30",
+                "Days without a cash count or a bank check before an account is asked for."),
             (FinanceSettingKeys.NeedsDefaultAccountId, FinanceSettingKeys.NoDate,
                 "Needs: the account every money need starts with; (none) = the need waits for an account."),
         ];

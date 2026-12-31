@@ -21,6 +21,9 @@ internal sealed record LineItemSupply(
 internal sealed record LineSupplyState(Guid LineId, IReadOnlyList<LineItemSupply> Items, bool HasOpenPurchase)
 {
     public bool Covered => Items.All(i => i.Covered);
+
+    /// <summary>Something is neither in the store nor on its way.</summary>
+    public bool HasToBuy => Items.Any(i => i.Need > 0);
 }
 
 /// <summary>
@@ -120,7 +123,8 @@ internal static class LineReadiness
         return result;
     }
 
-    /// <summary>Re-derives the status of every open approved line of the kitchen that has not started yet (SU-5). Does not save.</summary>
+    /// <summary>Re-derives the status of every open approved line of the kitchen that has not started yet (SU-5). A line whose purchase was
+    /// cut short, and which has nothing left to buy, is over it (association_docs#301). Does not save.</summary>
     public static async Task RefreshAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, CancellationToken ct)
     {
@@ -134,6 +138,10 @@ internal static class LineReadiness
         foreach (ProductionLine line in lines)
         {
             line.ChangeStatus(states[line.Id].Covered ? ProductionLineStatus.Ready : ProductionLineStatus.AwaitingMaterials, null, bySystem: true);
+            if (!states[line.Id].HasToBuy)
+            {
+                line.ClearPurchaseCutShort();
+            }
         }
     }
 }

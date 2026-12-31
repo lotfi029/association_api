@@ -160,7 +160,20 @@ export async function userToken(admin, user) {
 // ---------------- dates ----------------
 const cairo = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(d);
 export const today = () => cairo(new Date());
-export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
+/** By the calendar: 180 times 24 hours before 23:50 in winter is after midnight of the next day in summer time. */
+export const dayOffset = (n) => {
+  const day = new Date(`${today()}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + n);
+  return day.toISOString().slice(0, 10);
+};
+
+/** The seconds left of this day in Cairo. */
+export function secondsOfToday(now = new Date()) {
+  const [h, m, sec] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
+  return 86400 - (h * 3600 + m * 60 + sec);
+}
+/** More than the longest proof that asks for `sameDay` takes. */
+const SAME_DAY_SECONDS = 5 * 60;
 
 // ---------------- harness ----------------
 // SPN-REMOVE (2026-12-01): proofs that drove the removed Finance sponsorships / SE programs (routes, tables and
@@ -254,7 +267,8 @@ const RETIRED_PROOFS_NWF = {
 for (const [r, m] of Object.entries(RETIRED_PROOFS_NWF)) RETIRED_PROOFS[r] = { ...RETIRED_PROOFS[r], ...m };
 
 
-export function suite(name) {
+/** `sameDay`: a proof compares days (a morning, a date from now), so none begins shortly before midnight in Cairo: it waits for the next day. */
+export function suite(name, { sameDay = false } = {}) {
   const results = [];
   return {
     name,
@@ -262,6 +276,11 @@ export function suite(name) {
     async proof(id, title, fn) {
       const retired = RETIRED_PROOFS[name]?.[String(id)];
       if (retired) { log(`RETIRED ${name} ${id} - ${title} (${retired})`); return; }
+      const left = secondsOfToday();
+      if (sameDay && left < SAME_DAY_SECONDS) {
+        log(`${name} ${id}: waits ${left} s for midnight, so that the day does not change under it`);
+        await sleep((left + 1) * 1000);
+      }
       const started = Date.now();
       try {
         await fn();
@@ -507,9 +526,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 166; // association_docs#224, #225: -5 (Finance.Entries.*, Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). association_docs#213: +1 Finance.Funds.AllowNegative (Admin only). RR: +3 module settings permissions. Needs journey: +1 Beneficiaries.Needs.ViewMoney (FinanceManager, Accountant). NWF: +1 Inventory.Beneficiaries.Needs.Delete (Admin only). RAP: -6 (Finance.Assets.*, Finance.Payroll.*). PTY: +2 (Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). PO-6S: +1 Kitchen.Purchases.Manage. NOAPP: -10 Approve permissions (approval steps removed). KLF: -3 (Kitchen.Destinations.View/Manage, Kitchen.Masters.Delete - destinations removed). KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 167; // association_docs#296: +1 Notifications.Settings.Manage (Admin only). association_docs#224, #225: -5 (Finance.Entries.*, Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). association_docs#213: +1 Finance.Funds.AllowNegative (Admin only). RR: +3 module settings permissions. Needs journey: +1 Beneficiaries.Needs.ViewMoney (FinanceManager, Accountant). NWF: +1 Inventory.Beneficiaries.Needs.Delete (Admin only). RAP: -6 (Finance.Assets.*, Finance.Payroll.*). PTY: +2 (Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). PO-6S: +1 Kitchen.Purchases.Manage. NOAPP: -10 Approve permissions (approval steps removed). KLF: -3 (Kitchen.Destinations.View/Manage, Kitchen.Masters.Delete - destinations removed). KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 166, KitchenManager: 48, InventoryManager: 55, Cook: 23, Storekeeper: 22, HR: 16, Manager: 1, Employee: 0,
+  Admin: 167, KitchenManager: 48, InventoryManager: 55, Cook: 23, Storekeeper: 22, HR: 16, Manager: 1, Employee: 0,
   FinanceManager: 27, Accountant: 20, LoansOfficer: 3,
   Auditor: 51, BeneficiaryOfficer: 9, BeneficiariesManager: 11, SponsorshipOfficer: 10, // RR: the 15 roles of RoleCatalog.cs. Needs journey: +1 Beneficiaries.Needs.ViewMoney (FinanceManager, Accountant). RAP: FinanceManager -6, Accountant -3 (Assets.View/Manage, Payroll.View). association_docs#224, #225: FinanceManager -5, Accountant -2, Auditor -1
 };

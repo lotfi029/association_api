@@ -50,7 +50,6 @@ internal sealed class GetKitchenReportsOverviewHandler(
     private const int MaxRows = 10;
     private const int MaxLate = 20;
     private const int MaxNotes = 5;
-    private const int DraftDays = 3;
     private const decimal CostRisePercent = 10;
 
     public async Task<Result<KitchenReportsOverview>> HandleAsync(GetKitchenReportsOverviewQuery query, CancellationToken ct = default)
@@ -67,6 +66,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
         DateOnly prevFrom = from.AddDays(-length), prevTo = from.AddDays(-1);
         DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(from), toUtc = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
         DateTime now = time.GetUtcNow().UtcDateTime;
+        KitchenNumbers numbers = await KitchenNumbers.ReadAsync(db, ct);
         bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
 
         List<KitchenReportPeriod> periods = [.. home.Series.Select(b => new KitchenReportPeriod(
@@ -112,9 +112,9 @@ internal sealed class GetKitchenReportsOverviewHandler(
 
         KitchenReportMaterials materials = await MaterialsAsync(lines, fromUtc, toUtc, cost, storeValue, ct);
         KitchenReportPurchases purchases = await PurchasesAsync(fromUtc, toUtc, now, cost, ct);
-        KitchenReportMeals meals = await MealsAsync(home, fromUtc, toUtc, from, to, now, wastedValue, ct);
+        KitchenReportMeals meals = await MealsAsync(home, numbers, fromUtc, toUtc, from, to, now, wastedValue, ct);
 
-        List<KitchenReportNote> notes = Notes(production, meals, purchases, costSection);
+        List<KitchenReportNote> notes = Notes(production, meals, purchases, costSection, numbers);
         return new KitchenReportsOverview(from, to, home.GroupBy, prevFrom, prevTo, home, notes, periods, production, costSection,
             materials, purchases, meals, sponsors);
     }
@@ -288,7 +288,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
             received.Select(m => m.SourceId).Distinct().Count());
     }
 
-    private async Task<KitchenReportMeals> MealsAsync(KitchenHome home, DateTime fromUtc, DateTime toUtc, DateOnly from, DateOnly to, DateTime now, decimal? wastedValue, CancellationToken ct)
+    private async Task<KitchenReportMeals> MealsAsync(KitchenHome home, KitchenNumbers numbers, DateTime fromUtc, DateTime toUtc, DateOnly from, DateOnly to, DateTime now, decimal? wastedValue, CancellationToken ct)
     {
         int delivered = await db.MealDistributions.AsNoTracking()
             .CountAsync(d => d.Status == MealDistributionStatus.Delivered && d.ActualDate >= from && d.ActualDate <= to, ct);
@@ -297,8 +297,9 @@ internal sealed class GetKitchenReportsOverviewHandler(
                 && x.TransactionDate >= fromUtc && x.TransactionDate < toUtc)
             .GroupBy(x => x.TransactionType).Select(g => new { g.Key, Qty = g.Sum(x => x.Quantity) }).ToListAsync(ct);
 
+        DateTime until = now.AddHours(numbers.MealsExpiringHours);
         var batches = await db.MealBatches.AsNoTracking()
-            .Where(b => b.RemainingQty > 0 && b.UseByUtc <= now.AddHours(24))
+            .Where(b => b.RemainingQty > 0 && b.UseByUtc <= until)
             .OrderBy(b => b.UseByUtc).ThenBy(b => b.Number).Take(MaxRows)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, batches.Select(b => b.MealId), ct);
@@ -310,11 +311,11 @@ internal sealed class GetKitchenReportsOverviewHandler(
             (int)Math.Abs(ledger.Where(x => x.Key == MealTransactionType.MovedToWarehouse).Sum(x => x.Qty)),
             ready.ServingsOnHand, ready.ServingsExpiring, ready.ExpiredServings,
             [.. batches.Select(b => new KitchenReportBatch(b.Id, b.Number, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc, b.UseByUtc <= now, b.MealId))],
-            wastedValue);
+            wastedValue, numbers.MealsExpiringHours);
     }
 
     /// <summary>At most 5, Urgent first. Review fix 6: expired meals not written off are an urgent note.</summary>
-    private static List<KitchenReportNote> Notes(KitchenReportProduction production, KitchenReportMeals meals, KitchenReportPurchases purchases, KitchenReportCost? cost)
+    private static List<KitchenReportNote> Notes(KitchenReportProduction production, KitchenReportMeals meals, KitchenReportPurchases purchases, KitchenReportCost? cost, KitchenNumbers numbers)
     {
         List<KitchenReportNote> all = [];
         if (production.LateCount > 0)
@@ -327,10 +328,10 @@ internal sealed class GetKitchenReportsOverviewHandler(
             all.Add(new("ExpiredMeals", "Urgent", F(KitchenLabels.NoteExpiredMeals, meals.ExpiredNotWrittenOff), "meals"));
         }
 
-        int oldDrafts = purchases.Orders.Count(p => p.Status == "Draft" && p.DaysOpen > DraftDays);
+        int oldDrafts = purchases.Orders.Count(p => p.Status == "Draft" && KitchenOrders.WaitsTooLong(p.DaysOpen, numbers));
         if (oldDrafts > 0)
         {
-            all.Add(new("DraftPurchases", "Follow", F(KitchenLabels.NoteDraftPurchases, oldDrafts, DraftDays), "purchases"));
+            all.Add(new("DraftPurchases", "Follow", F(KitchenLabels.NoteDraftPurchases, oldDrafts, ArabicCount.Days(numbers.DraftOrderDays)), "purchases"));
         }
 
         if (cost?.PerMeal is { } perMeal)
@@ -348,7 +349,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
 
         if (meals.Expiring > 0)
         {
-            all.Add(new("MealsExpiring", "Info", F(KitchenLabels.NoteMealsExpiring, meals.Expiring), "meals"));
+            all.Add(new("MealsExpiring", "Info", F(KitchenLabels.NoteMealsExpiring, meals.Expiring, KitchenLabels.Hours(meals.ExpiringHours)), "meals"));
         }
 
         if (cost?.OverEstimate.Count > 0)

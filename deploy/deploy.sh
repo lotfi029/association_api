@@ -6,7 +6,7 @@
 #   1. pull the images                       4. start api; wait for /health/ready
 #   2. db up and healthy; pg_dump ALWAYS     5. start web and backup
 #      (backups/pre-<sha>-<stamp>.dump)      6. checks.sh (counts + the three money checks)
-#   3. migrate (bootstrap, 7 scripts, grants)
+#   3. migrate (bootstrap, 8 scripts, grants)
 # The tags are written to .env (IMAGE_TAG / WEB_IMAGE_TAG) only after migrate succeeded; the previous ones are
 # appended to .deploy-history for rollback.sh.
 set -euo pipefail

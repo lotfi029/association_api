@@ -9,6 +9,7 @@ using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Notifications.Contracts.Waiting;
 
 namespace Beneficiaries.Infrastructure;
 
@@ -30,6 +31,7 @@ internal sealed class BeneficiariesModule : IModule
         // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
         // read-only views for another module's own write-time checks (plan §2).
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
+        services.AddScoped<IMemberDepartureReader, MemberDepartureReader>(); // association_docs#297: who died or left with lent devices
         services.AddScoped<Needs.NeedSources>(); // NWF: the reads a need's create and edit check against
         services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedDirectory, Needs.NeedDirectory>(); // NWF
         services.AddScoped<IFamilyUsageProbe, Spn.SpnFamilyUsageProbe>(); // SPN: the engine's rows naming a family
@@ -43,6 +45,7 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
+        services.AddWaitingSources(Assembly.Load("Beneficiaries.Application")); // association_docs#292: what waits here, for the notifications
 
         // FIX-I3: this module's rows in the global audit log (renames + the Health redaction) - Application's
         // AuditEntityNames, so registered by type name (the D-8 shape).

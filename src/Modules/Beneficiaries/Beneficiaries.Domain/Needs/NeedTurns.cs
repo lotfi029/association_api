@@ -18,7 +18,11 @@ internal enum NeedWaitsFor
 }
 
 /// <summary>What the caller may do with needs, from their permissions.</summary>
-internal sealed record NeedCaller(bool Issues, bool Lends, bool Spends, bool Buys, bool Updates, bool FinishesIssues, bool FinishesExpenses);
+internal sealed record NeedCaller(bool Issues, bool Lends, bool Spends, bool Buys, bool Updates, bool FinishesIssues, bool FinishesExpenses)
+{
+    /// <summary>Who may do everything: for them <see cref="NeedTurn.Now"/> is every ready need, whoever is to act on it.</summary>
+    public static readonly NeedCaller Everyone = new(true, true, true, true, true, true, true);
+}
 
 /// <summary>The live state of a need, from the stock and the documents made from it.</summary>
 internal sealed record NeedSupplyState(bool Available, bool AwaitingCompletion);

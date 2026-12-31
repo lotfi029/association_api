@@ -58,4 +58,18 @@ public static class AdvisoryLock
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared({key})", ct);
         }
     }
+
+    /// <summary>Takes one key only if it is free now (<c>pg_try_advisory_xact_lock</c>), and answers whether it did - for a job that has
+    /// nothing to do while another run of it is on. Same transaction rule as <see cref="AcquireXactAsync"/>.</summary>
+    public static async Task<bool> TryAcquireXactAsync(DbContext db, long key, CancellationToken ct = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "AdvisoryLock.TryAcquireXactAsync requires an ambient transaction - pg_try_advisory_xact_lock releases " +
+                "on commit/rollback, and with no transaction it would never release.");
+        }
+
+        return await db.Database.SqlQuery<bool>($"SELECT pg_try_advisory_xact_lock({key}) AS \"Value\"").SingleAsync(ct);
+    }
 }

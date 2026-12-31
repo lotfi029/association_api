@@ -11,7 +11,7 @@
 // default) in order; a failing proof is reported and the run goes on. Exit code 1 if anything failed. Prints a summary;
 // never prints a password or token.
 
-import { adminToken, api, DB, fixture, log, MODE, sql1 } from './lib.mjs';
+import { adminToken, api, DB, eq, fixture, log, MODE, sql1, suite } from './lib.mjs';
 import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
@@ -94,6 +94,18 @@ import mfd1 from './mfd1.mjs';
 import pkt1 from './pkt1.mjs';
 import fcu1 from './fcu1.mjs';
 import exf1 from './exf1.mjs';
+import ntf from './ntf.mjs';
+import ntfset from './ntfset.mjs';
+import ntfinv from './ntfinv.mjs';
+import ntfrcv from './ntfrcv.mjs';
+import ntffam from './ntffam.mjs';
+import ntfspn from './ntfspn.mjs';
+import ntfkl from './ntfkl.mjs';
+import ntfkm from './ntfkm.mjs';
+import ntffin from './ntffin.mjs';
+import ntfemp from './ntfemp.mjs';
+import ntfopen from './ntfopen.mjs';
+import { apiLogCount } from './finlib.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -129,7 +141,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale, ntf, ntfset, ntfinv, ntfrcv, ntffam, ntfspn, ntfkl, ntfkm, ntffin, ntfemp, ntfopen };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);
@@ -159,6 +171,12 @@ try {
       results = [{ id: 'setup', title: 'runner setup', pass: false, error: e.message }];
     }
     summary.push({ name, results });
+  }
+  // association_docs#296: every record the notification runners made was told to who «ما يصلني» offers its kind to.
+  if (names.some((n) => n.startsWith('ntf'))) {
+    const s = suite('ntfkinds');
+    await s.proof(1, 'Each kind is offered to who its records are told to', async () => eq(apiLogCount('offers them to'), 0, 'the API log'));
+    summary.push({ name: 'ntfkinds', results: s.results });
   }
 } finally {
   // FIX-6 (n7b): restore only a setting that existed and changed; say truthfully what happened; a failed restore is logged,
