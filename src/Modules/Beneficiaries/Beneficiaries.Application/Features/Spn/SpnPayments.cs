@@ -263,6 +263,19 @@ internal sealed class GetSpnPaymentsHandler(
     }
 }
 
+internal sealed class GetSpnPaymentHandler(
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, ISponsorshipMoneyReader sponsorshipMoney)
+    : IQueryHandler<GetSpnPaymentQuery, SpnPaymentItem>
+{
+    public async Task<Result<SpnPaymentItem>> HandleAsync(GetSpnPaymentQuery query, CancellationToken ct)
+    {
+        SponsorPayment? payment = await db.SponsorPayments.AsNoTracking().FirstOrDefaultAsync(p => p.Id == query.Id, ct);
+        return payment is null
+            ? SponsorErrors.PaymentNotFound
+            : (await SpnPaymentReads.ItemsAsync(db, funds, suppliers, currentUser, sponsorshipMoney, [payment], ct))[0];
+    }
+}
+
 internal static class SpnPaymentReads
 {
     /// <summary>PTY close-out B: <c>FinanceState</c> - where a confirmed payment's income stands in Finance (one state read for the

@@ -53,12 +53,11 @@ internal sealed class ExportFamilyFileHandler(
             }
         }
 
-        Guid? actor = Guid.TryParse(currentUser.UserId, out Guid a) ? a : null;
-        string issuedBy = actor is Guid id ? (await employees.GetAsync([id], ct)).FirstOrDefault()?.FullNameAr ?? ArabicFormat.Dash : ArabicFormat.Dash;
+        (Guid? actor, string issuedBy) = await IssuerAsync(currentUser, employees, ct);
         // FC-FIX-2 (Part B): every read happens before the number is taken - the stamp is printed in the file, so the
         // number must exist before the render, but a failing read never uses up an EXP number.
         CaseStudyFormData? form = template == "form" ? await CaseStudyFormReader.ReadAsync(db, dossier, health, ct) : null;
-        string number = await NextNumberAsync(today, ct);
+        string number = await NextNumberAsync(db, today, ct);
         var stamp = new ExportStamp(number, issuedBy, now);
         OrganizationBranding branding = await brandingSource.GetAsync(ct);
         DocumentModel model = form is null
@@ -77,7 +76,12 @@ internal sealed class ExportFamilyFileHandler(
             content, format == "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file, number);
     }
 
-    private async Task<string> NextNumberAsync(DateOnly today, CancellationToken ct)
+    public static async Task<(Guid? Actor, string NameAr)> IssuerAsync(ICurrentUser user, IEmployeeDirectory employees, CancellationToken ct) =>
+        Guid.TryParse(user.UserId, out Guid id)
+            ? (id, (await employees.GetAsync([id], ct)).FirstOrDefault()?.FullNameAr ?? ArabicFormat.Dash)
+            : (null, ArabicFormat.Dash);
+
+    public static async Task<string> NextNumberAsync(BeneficiariesDbContext db, DateOnly today, CancellationToken ct)
     {
         string raw = await DocumentNumbering.NextAsync(db, "export_number_seq", "EXP", 6, ct);
         return $"EXP-{today.Year.ToString(CultureInfo.InvariantCulture)}-{raw[4..]}";
