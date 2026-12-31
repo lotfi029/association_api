@@ -65,6 +65,11 @@ internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenStoc
             rows = rows.Where(r => r.LineId == l);
         }
 
+        if (query.Id is { } id)
+        {
+            rows = rows.Where(r => r.Id == id);
+        }
+
         bool cost = CostVisibility.Visible(currentUser);
         return Result.Success<IReadOnlyList<KitchenReturnSummary>>([.. (await MaterialReads.ReturnsAsync(db, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
     }

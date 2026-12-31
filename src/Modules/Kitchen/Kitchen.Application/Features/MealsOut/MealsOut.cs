@@ -581,6 +581,7 @@ internal sealed class GetMealWasteHandler(KitchenDbContext db) : IQueryHandler<G
         IQueryable<MealWaste> rows = db.MealWaste;
         rows = query.MealBatchId is { } b ? rows.Where(w => w.MealBatchId == b) : rows;
         rows = query.LineId is { } line ? rows.Where(w => w.ProductionLineId == line) : rows;
+        rows = query.Id is { } id ? rows.Where(w => w.Id == id) : rows;
         return await rows.AsNoTracking().OrderByDescending(w => w.CreatedAtUtc).Take(500)
             .Join(db.MealBatches, w => w.MealBatchId, x => x.Id, (w, x) => new MealWasteSummary(
                 w.Id, w.Number, w.MealBatchId, x.Number, w.ProductionLineId, w.Quantity, w.Reason.ToString(), w.Notes, w.EmployeeId, w.SourceDistributionId,

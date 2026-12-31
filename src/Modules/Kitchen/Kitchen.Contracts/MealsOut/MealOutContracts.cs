@@ -85,7 +85,7 @@ public sealed record MealWasteSummary(
     Guid Id, string Number, Guid MealBatchId, string? BatchNumber, Guid? LineId, int Quantity, string Reason, string? Notes, Guid? EmployeeId,
     Guid? SourceDistributionId, DateTime CreatedAtUtc);
 
-public sealed record GetMealWasteQuery(Guid? MealBatchId, Guid? LineId = null) : IQuery<IReadOnlyList<MealWasteSummary>>;
+public sealed record GetMealWasteQuery(Guid? MealBatchId, Guid? LineId = null, Guid? Id = null) : IQuery<IReadOnlyList<MealWasteSummary>>;
 
 /// <summary>MB-6 (Development only): the expiry job's logic as of an instant.</summary>
 public sealed record RunMealExpiryCommand(DateTime AsOfUtc) : ICommand<int>;

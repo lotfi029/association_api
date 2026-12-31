@@ -47,7 +47,7 @@ public sealed record KitchenReturnSummary(
 
 public sealed record MaterialQtyValue(Guid ItemId, string? ItemNameAr, decimal Qty, decimal? Value);
 
-public sealed record GetKitchenReturnsQuery(Guid? LineId) : IQuery<IReadOnlyList<KitchenReturnSummary>>;
+public sealed record GetKitchenReturnsQuery(Guid? LineId, Guid? Id = null) : IQuery<IReadOnlyList<KitchenReturnSummary>>;
 
 /// <summary>KM-4: a write-off Draft (Expired / Spoiled / Damaged / Other), optionally against a line (then it is that line's
 /// waste); confirmed by the KitchenManager it posts an SA.</summary>
