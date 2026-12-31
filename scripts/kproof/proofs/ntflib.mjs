@@ -41,10 +41,20 @@ export async function morning(...kinds) {
     'the morning', 30000);
 }
 
-/** Starts the stack's API again in another state: `restart('bell', 'admins')`, `restart('push', 'off')`. The proofs that count lines of its
+/**
+ * The day begins, for a stack whose hours are those of a day: the last check was yesterday, and these kinds were told yesterday. The next
+ * check is so the first of the day, as after a night. What was saved shortly before and is not told yet is told with it.
+ */
+export async function dayBegins(...kinds) {
+  betweenChecks(`update ntf."CheckState" set "LastRunAtUtc" = "LastRunAtUtc" - interval '1 day';
+    update ntf."Mornings" set "ToldOn" = "ToldOn" - 1 where "Kind" in (${[0, ...kinds].join(', ')})`);
+  await check();
+}
+
+/** Starts the stack's API again in another state: `restart('bell', 'admins')`, `restart('push', 'off')`, `restart('hours', '0', '24')`. The proofs that count lines of its
  *  log cannot run after it in the same prove. */
-export function restart(command, state) {
+export function restart(command, ...state) {
   const stack = execFileSync('docker', ['inspect', '--format', '{{index .Config.Labels "ams.stack"}}', PG_CONTAINER], { encoding: 'utf8' }).trim();
   if (!stack) throw new Error('this starts the API again: it runs on a test stack only (scripts/kproof/stack/stack.sh)');
-  execFileSync('bash', [fileURLToPath(new URL('../stack/stack.sh', import.meta.url)), command, state, '--name', stack], { encoding: 'utf8' });
+  execFileSync('bash', [fileURLToPath(new URL('../stack/stack.sh', import.meta.url)), command, ...state, '--name', stack], { encoding: 'utf8' });
 }

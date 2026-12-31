@@ -14,6 +14,6 @@ internal interface IKindRules
     /// <summary>A record of the kind asks for the permissions by which the kind is offered in «ما يصلني».</summary>
     bool Agrees(int kind, WhoMayAct who);
 
-    /// <summary>What the notification says, for so many records.</summary>
-    string TitleAr(Notification notification, int count);
+    /// <summary>What a push says of the notification, for so many records: its title, or less than that for some kinds.</summary>
+    string PushTitleAr(Notification notification, int count);
 }

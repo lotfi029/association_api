@@ -11,5 +11,9 @@ internal sealed class KindRules : IKindRules
 
     public bool Agrees(int kind, WhoMayAct who) => KindCatalogue.Of(kind).Agrees(who);
 
-    public string TitleAr(Notification notification, int count) => KindCatalogue.Of(notification.Kind).TitleAr(notification, count);
+    public string PushTitleAr(Notification notification, int count)
+    {
+        KindDefinition kind = KindCatalogue.Of(notification.Kind);
+        return kind.OnLockedScreen ?? kind.TitleAr(notification, count);
+    }
 }

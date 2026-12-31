@@ -145,7 +145,7 @@ jobs:
           # the center closed to all but «مدير النظام», then opened: it starts the stack's API again, so it runs alone and last
           - group: notification-opening
             runners: ntfopen
-          # web push: what a device receives, read as the device; it starts the stack's API again too, with no key
+          # web push: what a device receives, read as the device; it starts the stack's API again too, at night, by day and with no key
           - group: notification-push
             runners: ntfpush
     env:

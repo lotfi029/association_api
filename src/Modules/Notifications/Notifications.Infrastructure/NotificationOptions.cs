@@ -17,9 +17,14 @@ internal sealed class NotificationOptions
     [Range(1, 86400)]
     public int CheckEverySeconds { get; init; } = 900;
 
-    /// <summary>The hour in Cairo from which the kinds that follow a date are told, once a day.</summary>
+    /// <summary>The hour in Cairo from which the kinds that follow a date are told, once a day, and pushes are sent.</summary>
     [Range(0, 23)]
     public int MorningHour { get; init; } = 8;
+
+    /// <summary>The hour in Cairo from which nothing is pushed until the next morning. It is the same for everyone (association_docs#306); only a
+    /// test stack sets another.</summary>
+    [Range(0, 24)]
+    public int EveningHour { get; init; } = 22;
 
     public bool IsOpenFor(Hr.Contracts.EmployeeAccess person) => OpenForAll || person.IsAdmin;
 }

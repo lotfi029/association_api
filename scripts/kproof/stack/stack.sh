@@ -12,6 +12,8 @@
 #   stack.sh bell  <all|admins>                 starts the API again with the notification center open for all, as after up, or for
 #                                               «مدير النظام» alone
 #   stack.sh push  <on|off>                     starts the API again with a key for web push, as after up, or with none
+#   stack.sh hours <morning> <evening>          starts the API again with these hours in Cairo: morning notifications and pushes start at the first
+#                                               (0-23), pushes stop at the second (0-24). After up they are 0 and 24: always day
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
 #   stack.sh down                               removes this stack: containers, volumes, network, images, secrets, output
 #
@@ -373,10 +375,11 @@ again() {
   local id file="$1"; shift
   id="$(container backend)"
   AMS_MORNING_HOUR="$(docker exec "$id" printenv Notifications__MorningHour)"
+  AMS_EVENING_HOUR="$(docker exec "$id" printenv Notifications__EveningHour)"
   AMS_OPEN_FOR_ALL="$(docker exec "$id" printenv Notifications__OpenForAll)"
   AMS_PUSH_PUBLIC_KEY="$(docker exec "$id" printenv Notifications__Push__PublicKey)"
   AMS_PUSH_PRIVATE_KEY="$(docker exec "$id" printenv Notifications__Push__PrivateKey)"
-  export AMS_MORNING_HOUR AMS_OPEN_FOR_ALL AMS_PUSH_PUBLIC_KEY AMS_PUSH_PRIVATE_KEY "$@"
+  export AMS_MORNING_HOUR AMS_EVENING_HOUR AMS_OPEN_FOR_ALL AMS_PUSH_PUBLIC_KEY AMS_PUSH_PRIVATE_KEY "$@"
   mkdir -p "$OUT"
   logged "$file" compose up -d --no-deps --no-build backend
   wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
@@ -402,6 +405,13 @@ push() {
     *) die "push: on or off" ;;
   esac
   log "$NAME: web push is ${args[0]}, after ${SECONDS}s"
+}
+
+hours() {
+  [[ "${args[*]}" =~ ^(1?[0-9]|2[0-3])\ (1?[0-9]|2[0-4])$ ]] || die "hours: two hours, 0-23 and 0-24"
+  load
+  again hours.log AMS_MORNING_HOUR="${args[0]}" AMS_EVENING_HOUR="${args[1]}"
+  log "$NAME: morning is at ${args[0]} and evening at ${args[1]}, after ${SECONDS}s"
 }
 
 logs() {
@@ -431,7 +441,7 @@ down() {
 }
 
 case "$command" in
-  up|seed|prove|walk|checks|year|bell|push|logs|down) local_docker; "$command" ;;
+  up|seed|prove|walk|checks|year|bell|push|hours|logs|down) local_docker; "$command" ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "unknown command $command" ;;
 esac

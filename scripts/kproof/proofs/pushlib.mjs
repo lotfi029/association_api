@@ -1,7 +1,7 @@
 // What the web push runners share (association_docs#306). The proof plays the device: it makes the keys a browser would make, registers with
 // them, and reads what the stack's false push server received (../stack/push.mjs) as that device would: RFC 8291, aes128gcm.
 import { createDecipheriv, createECDH, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
-import { api, eq, fail, sleep, waitFor } from './lib.mjs';
+import { api, eq, fail, request, sleep, waitFor } from './lib.mjs';
 
 export const DEVICES = '/api/notifications/devices';
 /** The false push server as the API knows it. */
@@ -43,11 +43,16 @@ export async function received(device) {
 /** The titles it showed. */
 export const titles = async (device) => (await received(device)).map((r) => r.payload.title);
 /** Waits until it has `count` pushes. More that come within a second fail. */
-export async function gets(device, count, what) {
-  await waitFor(async () => (await received(device)).length >= count, what, 30000);
+export const gets = async (device, count, what) => (await getEach([[device, count]], what))[0];
+/** The same for many devices at once: `[device, count]` of each. */
+export async function getEach(devices, what) {
+  for (const [device, count] of devices) await waitFor(async () => (await received(device)).length >= count, what, 30000);
   await sleep(1000);
-  const got = await received(device);
-  eq(got.length, count, `${what}: how many pushes`);
+  const got = [];
+  for (const [device, count] of devices) {
+    got.push(await received(device));
+    eq(got.at(-1).length, count, `${what}: how many pushes`);
+  }
   return got;
 }
 /** What the push server answers this device: `{ status, headers?, delayMs?, times? }`. */
@@ -56,11 +61,17 @@ export const answers = (device, answer) => control('PUT', 'answer', { path: devi
 /** As a page does when it starts: says which device it is on, and learns whether it is on for this person. */
 export const register = (token, device) => api('PUT', `${DEVICES}/${device.number}`, token, device.subscription());
 export const turn = (token, device, isOn) => api('PUT', `${DEVICES}/${device.number}/on`, token, { isOn }, [204]);
+const turnedOn = [];
+/** Turns off what `deviceOf` turned on. A runner ends with it: the next run on the same stack does not push to the devices of this one. */
+export async function turnAllOff() {
+  for (const [person, device] of turnedOn.splice(0)) await request('PUT', `${DEVICES}/${device.number}/on`, { token: person.token, body: { isOn: false } });
+}
 /** A device that a person turned on, with its trial push behind it. */
 export async function deviceOf(person) {
   const device = newDevice();
   await register(person.token, device);
   await turn(person.token, device, true);
+  turnedOn.push([person, device]);
   await waitFor(async () => (await received(device)).length === 1, 'the trial push', 30000);
   return device;
 }
