@@ -237,6 +237,9 @@ public sealed record GetSpnPaymentsQuery(
     Guid? SponsorshipId, Guid? MemberId, Guid? SupplierId, Guid? FundId, string? Status, DateOnly? From, DateOnly? To, int? Page, int? PageSize)
     : IQuery<IReadOnlyList<SpnPaymentItem>>;
 
+/// <summary>One payment, as its row in the list says it.</summary>
+public sealed record GetSpnPaymentQuery(Guid Id) : IQuery<SpnPaymentItem>;
+
 /// <summary>A fund's money across every sponsorship linked to it: approved payments in, executed orders out.
 /// Balance = Received − Spent, «المتبقي من المحصّل»; Pending payments don't count yet, nor do the orders in <see cref="Waiting"/>
 /// («بانتظار الترحيل»: executed, their money not posted). <see cref="RealBalance"/> is what the fund
