@@ -49,6 +49,7 @@ public static class ModuleIntegrationEventRegistration
         // InboxDedupeDecorator now nudges OutboxSignal after every commit (W1) - same self-sufficiency
         // reasoning as the two TryAdd calls above, and as AddModuleCqrs's identical TryAdd.
         services.TryAddSingleton<OutboxSignal>();
+        services.TryAddSingleton<SaveSignal>();
 
         int countBeforeScan = services.Count;
 

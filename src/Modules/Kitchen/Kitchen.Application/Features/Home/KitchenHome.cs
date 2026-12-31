@@ -213,7 +213,8 @@ internal sealed class GetKitchenHomeHandler(
     {
         var onHand = await db.MealBatches.AsNoTracking().Where(b => b.RemainingQty > 0)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
-        var expiring = onHand.Where(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)).OrderBy(b => b.UseByUtc).ThenBy(b => b.Number, StringComparer.Ordinal).ToList();
+        KitchenNumbers numbers = await KitchenNumbers.ReadAsync(db, ct);
+        var expiring = onHand.Where(b => MealsNearExpiry.IsNear(b.UseByUtc, now, numbers)).OrderBy(b => b.UseByUtc).ThenBy(b => b.Number, StringComparer.Ordinal).ToList();
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, expiring.Take(MaxWarnings).Select(b => b.MealId), ct);
         int open = await db.MealDistributions
             .CountAsync(d => d.Status != MealDistributionStatus.Delivered && d.Status != MealDistributionStatus.Cancelled, ct);
@@ -221,7 +222,8 @@ internal sealed class GetKitchenHomeHandler(
         return new KitchenHomeReadyMeals(
             onHand.Where(b => b.UseByUtc > now).Sum(b => b.RemainingQty), expiring.Count, expiring.Sum(b => b.RemainingQty),
             onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), open,
-            [.. expiring.Take(MaxWarnings).Select(b => new KitchenHomeExpiryWarning(b.Id, b.Number, b.MealId, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc))]);
+            [.. expiring.Take(MaxWarnings).Select(b => new KitchenHomeExpiryWarning(b.Id, b.Number, b.MealId, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc))],
+            numbers.MealsExpiringHours);
     }
 
     /// <summary>Net distributed servings by recipient group: a distribution's own ledger rows count for its mode, a waste
@@ -330,7 +332,7 @@ internal static class HomeInsights
         List<KitchenHomeInsight> all = [];
         if (ready.BatchesExpiring > 0)
         {
-            all.Add(new("Expiring", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightExpiring, ready.BatchesExpiring, ready.ServingsExpiring), "meals"));
+            all.Add(new("Expiring", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightExpiring, ready.BatchesExpiring, ready.ServingsExpiring, KitchenLabels.Hours(ready.ExpiringHours)), "meals"));
         }
 
         if (target is > 0 && kpis.CostPerServing?.Value is { } period)

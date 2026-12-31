@@ -1,3 +1,5 @@
+using BuildingBlocks;
+
 namespace Kitchen.Infrastructure.Endpoints;
 
 /// <summary>KV2: the Arabic words for the kitchen statuses that server-built text shows (activity feed, CSV). The kitchen web
@@ -33,7 +35,7 @@ internal static class KitchenLabels
 
     public static string Recipient(string mode) => RecipientKind.GetValueOrDefault(mode, mode);
 
-    public const string InsightExpiring = "{0} دفعة وجبات تنتهي صلاحيتها خلال 24 ساعة ({1} وجبة).";
+    public const string InsightExpiring = "{0} دفعة وجبات تنتهي صلاحيتها خلال {2} ({1} وجبة).";
     public const string InsightCostAbove = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
     public const string InsightCostBelow = "تكلفة الوجبة في الفترة {0} ج.م، ضمن المستهدف {1} ج.م.";
     public const string InsightProductionUp = "إنتاج اليوم أعلى بنسبة {0}% من نفس اليوم الأسبوع الماضي.";
@@ -56,11 +58,14 @@ internal static class KitchenLabels
     // KDR (2026-12-11): «تقارير المطبخ» - the period notes. Latin digits, formatted with the invariant culture.
     public const string NoteLateLines = "{0} بند إنتاج تجاوز تاريخه المخطط ولم يُنهَ.";
     public const string NoteExpiredMeals = "{0} وجبة انتهت صلاحيتها ولم تُسجَّل هالكًا.";
-    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ أكثر من {1} أيام ولم يُؤكَّد.";
+    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ {1} أو أكثر ولم يُؤكَّد.";
     public const string NoteCostAboveTarget = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
     public const string NoteCostUp = "تكلفة الوجبة ارتفعت {0}% عن الفترة السابقة.";
-    public const string NoteMealsExpiring = "{0} وجبة تنتهي صلاحيتها خلال 24 ساعة.";
+    public const string NoteMealsExpiring = "{0} وجبة تنتهي صلاحيتها خلال {1}.";
     public const string NoteOverEstimate = "{0} بند تجاوزت تكلفة الوجبة فيه التكلفة المقدّرة.";
+
+    /// <summary>«ساعة واحدة»، «ساعتين»، «6 ساعات»، «24 ساعة»: after «خلال».</summary>
+    public static string Hours(int hours) => hours == 1 ? "ساعة واحدة" : ArabicCount.Of(hours, "ساعة", "ساعتين", "ساعات", "ساعة");
 
     public static string PurchaseStatus(string status) => status switch
     {

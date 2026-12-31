@@ -25,36 +25,34 @@ internal sealed class GetKitchenDecisionsHandler(
     : IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions>
 {
     private const int MaxRows = 20;
-    private const int ExpiringHours = 24;
-    private const int MissingDaysAhead = 3;
-    private const int DraftWaitDays = 3;
 
     public async Task<Result<KitchenDecisions>> HandleAsync(GetKitchenDecisionsQuery query, CancellationToken ct = default)
     {
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
+        KitchenNumbers numbers = await KitchenNumbers.ReadAsync(db, ct);
         List<Row> rows = [];
 
         if (currentUser.HasPermission(KitchenPermissions.MealDistributions.Confirm) || currentUser.HasPermission(KitchenPermissions.MealWaste.Create))
         {
-            rows.AddRange(await MealsExpiringAsync(now, ct));
+            rows.AddRange(await MealsExpiringAsync(now, numbers, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.MaterialRequests.Submit))
         {
-            rows.AddRange(await LinesMissingAsync(today, ct));
+            rows.AddRange(await LinesMissingAsync(today, numbers, ct));
         }
 
         bool viewPos = currentUser.HasPermission(KitchenPermissions.Production.View);
         bool receivePos = currentUser.HasPermission(KitchenPermissions.Purchases.Receive);
         if (viewPos || receivePos)
         {
-            rows.AddRange(await PurchaseOrdersAsync(now, viewPos, receivePos, ct));
+            rows.AddRange(await PurchaseOrdersAsync(now, numbers, viewPos, receivePos, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Production.Produce))
         {
-            rows.AddRange(await LinesToFinishAsync(now, ct));
+            rows.AddRange(await LinesToFinishAsync(now, numbers, ct));
             rows.AddRange(await LeftoversAsync(now, ct));
         }
 
@@ -69,12 +67,11 @@ internal sealed class GetKitchenDecisionsHandler(
 
     private static string N(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-    /// <summary>Meal batches still in date that expire within 24 hours (Danger within 6).</summary>
-    private async Task<IEnumerable<Row>> MealsExpiringAsync(DateTime now, CancellationToken ct)
+    /// <summary>Meal batches still in date and near their end (<see cref="MealsNearExpiry"/>; Danger within 6 hours).</summary>
+    private async Task<IEnumerable<Row>> MealsExpiringAsync(DateTime now, KitchenNumbers numbers, CancellationToken ct)
     {
-        DateTime until = now.AddHours(ExpiringHours);
         var batches = await db.MealBatches.AsNoTracking()
-            .Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until)
+            .WhereNearExpiry(now, numbers)
             .Join(db.Meals, b => b.MealId, m => m.Id, (b, m) => new { b.Id, b.Number, b.RemainingQty, b.ProducedQty, b.UseByUtc, b.ProducedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         return batches.Select(b =>
@@ -87,15 +84,10 @@ internal sealed class GetKitchenDecisionsHandler(
         });
     }
 
-    /// <summary>Lines waiting for materials, planned within 3 days, with no live material request (nothing asked for yet).
-    /// Danger when the planned day has come.</summary>
-    private async Task<IEnumerable<Row>> LinesMissingAsync(DateOnly today, CancellationToken ct)
+    /// <summary>Lines short of materials (<see cref="LinesWaiting.ShortOfMaterials"/>). Danger when the planned day has come.</summary>
+    private async Task<IEnumerable<Row>> LinesMissingAsync(DateOnly today, KitchenNumbers numbers, CancellationToken ct)
     {
-        DateOnly until = today.AddDays(MissingDaysAhead);
-        var lines = await db.ProductionLines.AsNoTracking()
-            .Where(l => l.Status == ProductionLineStatus.AwaitingMaterials && l.PlannedDate <= until
-                && !db.MaterialRequests.Any(r => r.LineId == l.Id
-                    && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)))
+        var lines = await LinesWaiting.ShortOfMaterials(db, today, numbers.LineShortDays).AsNoTracking()
             .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, l.PlannedDate, l.ApprovedAtUtc, l.CreatedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         return lines.Select(l => new Row(new KitchenDecision(
@@ -105,23 +97,23 @@ internal sealed class GetKitchenDecisionsHandler(
     }
 
     /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft sent for approval waits for finance (shown to readers of
-    /// production, Warning after 2 days), an InProgress / PartiallyReceived one waits to be received (shown to who receives).</summary>
-    private async Task<IEnumerable<Row>> PurchaseOrdersAsync(DateTime now, bool view, bool receive, CancellationToken ct)
+    /// production, Warning once it waited too long, <see cref="KitchenOrders"/>), an InProgress / PartiallyReceived one waits to be received (shown to who receives).</summary>
+    private async Task<IEnumerable<Row>> PurchaseOrdersAsync(DateTime now, KitchenNumbers numbers, bool view, bool receive, CancellationToken ct)
     {
         IReadOnlyList<PurchaseOrderRef> open = await purchaseOrders.ListOpenForKitchenAsync(ct);
         List<Row> rows = [];
         foreach (PurchaseOrderRef po in open)
         {
             DateTime created = po.CreatedAtUtc ?? now;
-            if (view && po.Status == "Draft") // KDR fix 2 (NOAPP/PO-6S): every kitchen Draft waits for someone to start it - no finance step
+            if (view && KitchenOrders.ToConfirm(po)) // KDR fix 2 (NOAPP/PO-6S): every kitchen Draft waits for someone to start it - no finance step
             {
-                int days = Math.Max(0, (int)(now - created).TotalDays);
+                int days = KitchenOrders.DaysWaiting(po, now);
                 rows.Add(new Row(new KitchenDecision(
-                    "PoAwaitingSend", days >= DraftWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoDraftTitle,
+                    "PoAwaitingSend", KitchenOrders.WaitsTooLong(po, now, numbers) ? "Warning" : "Info", KitchenLabels.DecisionPoDraftTitle,
                     F(KitchenLabels.DecisionPoDraftDetail, po.Number, days), $"PoAwaitingSend:{po.Id}:{po.Status}", po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
-            else if (receive && po.Status is "InProgress" or "PartiallyReceived")
+            else if (receive && KitchenOrders.ToReceive(po))
             {
                 DateTime sent = po.SentAtUtc ?? created;
                 rows.Add(new Row(new KitchenDecision(
@@ -134,16 +126,16 @@ internal sealed class GetKitchenDecisionsHandler(
         return rows;
     }
 
-    /// <summary>Lines in production for more than 2 hours - did the cooking finish? Warning after a day.</summary>
-    private async Task<IEnumerable<Row>> LinesToFinishAsync(DateTime now, CancellationToken ct)
+    /// <summary>Lines in production for more than 2 hours - did the cooking finish? Warning once it should have
+    /// (<see cref="LinesWaiting.ToFinishSince"/>).</summary>
+    private async Task<IEnumerable<Row>> LinesToFinishAsync(DateTime now, KitchenNumbers numbers, CancellationToken ct)
     {
-        DateTime before = now.AddHours(-2);
-        var lines = await db.ProductionLines.AsNoTracking()
-            .Where(l => l.Status == ProductionLineStatus.InProduction && l.FirstRunAtUtc != null && l.FirstRunAtUtc <= before)
+        DateTime late = LinesWaiting.ToFinishSince(now, numbers.LineFinishDays);
+        var lines = await LinesWaiting.InProductionSince(db, now.AddHours(-2)).AsNoTracking()
             .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, Started = l.FirstRunAtUtc!.Value, Meal = m.NameAr })
             .ToListAsync(ct);
         return lines.Select(l => new Row(new KitchenDecision(
-            "LineToFinish", now - l.Started >= TimeSpan.FromDays(1) ? "Warning" : "Info", KitchenLabels.DecisionLineFinishTitle,
+            "LineToFinish", l.Started <= late ? "Warning" : "Info", KitchenLabels.DecisionLineFinishTitle,
             F(KitchenLabels.DecisionLineFinishDetail, l.NameAr ?? l.Meal, l.Meal, ArabicFormat.Instant(l.Started)),
             $"LineToFinish:{l.Id}", l.Id, l.Number, ["finish", "openLine"]), l.Started));
     }

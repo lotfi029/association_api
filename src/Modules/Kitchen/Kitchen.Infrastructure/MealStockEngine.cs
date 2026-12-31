@@ -12,7 +12,7 @@ namespace Kitchen.Infrastructure;
 /// <b>AMS0002-exempt, per-method</b> - the same reasoning as <c>KitchenStockEngine</c>'s own
 /// pragmas: the caller already scope-checked the kitchen this batch belongs to (or, for
 /// <c>MealExpiryWriteOffJob</c>, is a system-wide background job with no caller to scope by at
-/// all, the identical shape <c>LowStockJob</c> already has in Inventory).
+/// all).
 /// </para>
 /// </summary>
 internal static class MealStockEngine

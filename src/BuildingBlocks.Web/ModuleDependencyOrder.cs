@@ -40,6 +40,10 @@ namespace BuildingBlocks.Web;
 /// (<c>KitchenIssues</c>/<c>KitchenReturnReceipts</c>, in <c>inv</c>) is a same-schema addition to
 /// an already-migrated module, not a new entry in this list.
 /// </para>
+/// <para>
+/// Notifications (association_docs#292): <c>notifications</c> appended - schema <c>ntf</c> has no foreign key to another schema, and nothing
+/// points at it.
+/// </para>
 /// </summary>
 public static class ModuleDependencyOrder
 {
@@ -52,5 +56,6 @@ public static class ModuleDependencyOrder
         "beneficiaries",
         "kitchen",
         "finance",
+        "notifications",
     ];
 }

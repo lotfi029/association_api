@@ -68,6 +68,17 @@ services:
       # The proofs count lines of this log (AMS_API_LOG): one plain line for each message, the SQL commands among them.
       Logging__Console__FormatterName: simple
       Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore.Database.Command: Information
+      # How long each part of the notification check took (scripts/kproof/ntf-year).
+      Serilog__MinimumLevel__Override__Notifications.Infrastructure.Check: Debug
+      # The notification center is open for all here ("stack.sh bell admins" closes it), and a proof does not wait a minute for its check.
+      # By the clock it runs seldom enough that the proofs which count SQL commands don't count its own.
+      Notifications__OpenForAll: ${AMS_OPEN_FOR_ALL:-true}
+      Notifications__CheckGapSeconds: "1"
+      Notifications__CheckEverySeconds: "10"
+      # The hour of the kinds that follow a date. 0: it is morning at any time a proof runs. Another hour: AMS_MORNING_HOUR=8 stack.sh up …
+      Notifications__MorningHour: ${AMS_MORNING_HOUR:-0}
+      # Expired meals are recorded as waste at once, so that a proof does not wait 15 minutes for the job.
+      Kitchen__MealExpiryEverySeconds: "10"
     volumes:
       - uploads:/data/uploads
     depends_on:

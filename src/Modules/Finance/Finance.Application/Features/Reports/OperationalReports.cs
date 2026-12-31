@@ -196,7 +196,7 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
 
 /// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, <see cref="FundBalances"/>), pending approvals,
 /// system drafts still awaiting an account, documents needing
-/// review, and active accounts not reconciled for more than 30 days (last approved as-of date, else the opening date).</summary>
+/// review, and the active accounts not checked for long (<see cref="AccountChecks"/>).</summary>
 internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
     : IQueryHandler<GetFinanceDashboardQuery, FinanceDashboard>
 {
@@ -208,12 +208,9 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
         List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, null, ct);
 
         // An account holds every fund's money, so only a caller with all the funds checks it (CreateReconciliationHandler).
-        List<FinancialAccount> accounts = fundContext.HasAllFunds
-            ? await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.IsActive).OrderBy(a => a.Type).ThenBy(a => a.Number).ToListAsync(ct)
+        IReadOnlyList<AccountNotChecked> notChecked = fundContext.HasAllFunds
+            ? await AccountChecks.NotCheckedAsync(db, db.FinancialAccounts.ApplyFundScope(fundContext), today, await AccountChecks.DaysAsync(db, ct), ct)
             : [];
-        // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
-        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [.. accounts.Select(a => a.Id)], ct);
-        DateOnly? LastReconciled(Guid id) => reconciled.TryGetValue(id, out DateOnly asOf) ? asOf : null;
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext);
         var counts = await docs
@@ -228,13 +225,11 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
                 Review = g.Count(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled),
             })
             .FirstOrDefaultAsync(ct);
-        DateOnly staleBefore = today.AddDays(-30);
 
         return Result.Success(new FinanceDashboard(
             byFund, byFund.Where(f => f.ParentFundId is null).Sum(f => f.Cash), byFund.Where(f => f.ParentFundId is null).Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
             counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
-            [.. accounts.Where(a => (LastReconciled(a.Id) ?? a.OpeningDate) < staleBefore)
-                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), LastReconciled(a.Id)))]));
+            [.. notChecked.Select(a => new StaleAccount(a.Account.Id, a.Account.Number, a.Account.NameAr, a.Account.Type.ToString(), a.LastChecked))]));
     }
 }

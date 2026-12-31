@@ -16,6 +16,8 @@ using Finance.Infrastructure.Settings;
 using FluentValidation;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Notifications.Contracts.Days;
+using Notifications.Contracts.Kinds;
 using SharedKernel;
 
 namespace Finance.Application.Features.Loans;
@@ -62,9 +64,7 @@ internal static class LoanReadModel
             // reads with no schedule, so no installment of it is ever «متأخر».
             IReadOnlyList<LoanScheduleRow> schedule = r.l.Status == LoanStatus.Cancelled ? [] : [.. installments[r.l.Id]];
             LoanFigures figures = LoanMath.Compute(
-                new LoanTermsInput(r.l.NetDue, r.l.InstallmentCount, r.l.InstallmentAmount, r.l.LastInstallmentAmount, r.l.ExecutionDate,
-                    r.l.Status, r.l.CollectedAmount, r.l.WrittenOffAmount),
-                schedule, paidThisMonth.GetValueOrDefault(r.l.Id), today, graceDays);
+                Terms(r.l), schedule, paidThisMonth.GetValueOrDefault(r.l.Id), today, graceDays);
             var item = new LoanListItem(
                 r.l.Id, r.l.Number, r.b.Id, r.b.FullName, r.b.NationalId, r.b.Phone, r.b.CenterId, r.Center, r.b.VillageId, r.Village,
                 r.l.ProjectId, r.Project, r.l.ProductId, r.Product, r.l.Amount, r.l.DiscountRate, r.l.DiscountAmount, r.l.NetDue,
@@ -75,6 +75,9 @@ internal static class LoanReadModel
             return new LoanRead(item, r.l, schedule, figures);
         })];
     }
+
+    public static LoanTermsInput Terms(Loan l) =>
+        new(l.NetDue, l.InstallmentCount, l.InstallmentAmount, l.LastInstallmentAmount, l.ExecutionDate, l.Status, l.CollectedAmount, l.WrittenOffAmount);
 
     public static LoanFiguresDto ToDto(LoanFigures f) =>
         new(f.Collected, f.Remaining, f.PaidCount, f.RemainingCount, f.PaymentRatio, f.DueToDate, f.Late, f.RequiredThisMonth,
@@ -99,7 +102,8 @@ internal sealed class GetLoansValidator : AbstractValidator<GetLoansQuery>
 
 /// <summary>Finance.Loans.View. SR-5.8: every sheet column, filtered by center, village, project, product, borrower and
 /// stored status in SQL, then by the computed sheet status, then paged (0-based) in memory.</summary>
-internal sealed class GetLoansHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ICurrentUser currentUser)
+internal sealed class GetLoansHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ICurrentUser currentUser, INotificationDays notificationDays)
     : IQueryHandler<GetLoansQuery, IReadOnlyList<LoanListItem>>
 {
     public async Task<Result<IReadOnlyList<LoanListItem>>> HandleAsync(GetLoansQuery query, CancellationToken ct = default)
@@ -123,7 +127,10 @@ internal sealed class GetLoansHandler(FinanceDbContext db, IFundContext fundCont
 
         (DateOnly today, int grace) = await LoanReadModel.ClockAsync(db, timeProvider, ct);
         IReadOnlyList<LoanRead> read = await LoanReadModel.LoadAsync(db, fundContext, loans, today, grace, ct);
-        List<LoanListItem> items = [.. read.Where(r => query.Status is null || r.Figures.DisplayStatus.ToString() == query.Status).Select(r => r.Item)];
+        int soonDays = await notificationDays.GetAsync(FinanceKinds.Installment, ct);
+        bool DueSoon(LoanRead r) => r.Figures.Late == 0 && LoanMath.DueNow(r.Loan.Status, r.Figures, r.Rows, today, soonDays).Count > 0;
+        List<LoanListItem> items = [.. read.Where(r => query.Status is null || r.Figures.DisplayStatus.ToString() == query.Status)
+            .Select(r => r.Item with { Figures = r.Item.Figures with { DueSoon = DueSoon(r) } })];
         return Result.Success<IReadOnlyList<LoanListItem>>(query.Export ? items : items.ToPagedList(query.Page, query.PageSize));
     }
 }

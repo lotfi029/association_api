@@ -221,7 +221,7 @@ internal static class FamilyFilters
 
         if (except != FollowUp && q.FollowUp)
         {
-            families = families.Where(NeedsFollowUp(db, waitingOnCaller ?? []));
+            families = NeedFollowUp(db, families, waitingOnCaller ?? []);
         }
 
         if (except != OnWaitingList && q.OnWaitingList)
@@ -235,9 +235,19 @@ internal static class FamilyFilters
     private static System.Linq.Expressions.Expression<Func<Family, bool>> Waits(BeneficiariesDbContext db) =>
         b => b.Status == FamilyStatus.Waiting || db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.IsWaiting);
 
-    private static System.Linq.Expressions.Expression<Func<Family, bool>> NeedsFollowUp(BeneficiariesDbContext db, Guid[] waitingOnCaller) =>
-        b => (b.Status == FamilyStatus.Active || b.Status == FamilyStatus.Waiting)
-            && (waitingOnCaller.Contains(b.Id) || db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == ResearcherOpinion.NeedsCompletion));
+    /// <summary>A family that is followed: a stopped one waits for nothing.</summary>
+    internal static readonly System.Linq.Expressions.Expression<Func<Family, bool>> IsFollowed =
+        b => b.Status == FamilyStatus.Active || b.Status == FamilyStatus.Waiting;
+
+    /// <summary>«البحث الاجتماعي غير مكتمل»: the families whose researcher said so.</summary>
+    internal static IQueryable<Guid> UnfinishedResearch(BeneficiariesDbContext db) =>
+        db.FamilyResearch.Where(r => r.ResearcherOpinion == ResearcherOpinion.NeedsCompletion).Select(r => r.Id);
+
+    private static IQueryable<Family> NeedFollowUp(BeneficiariesDbContext db, IQueryable<Family> families, Guid[] waitingOnCaller)
+    {
+        IQueryable<Guid> unfinished = UnfinishedResearch(db);
+        return families.Where(IsFollowed).Where(b => waitingOnCaller.Contains(b.Id) || unfinished.Contains(b.Id));
+    }
 
     // ─── needs / income (M4) ──────────────────────────────────────────────────────────────────────────────────────────
     // With Health the stored totals answer (FamilyTotalsService keeps them - ERD rule 6 included). Without it the rows
@@ -328,7 +338,7 @@ internal static class FamilyFilters
                 }
 
             case FollowUp:
-                return new Dictionary<string, int> { [Yes] = await filtered.CountAsync(NeedsFollowUp(db, waitingOnCaller ?? []), ct) };
+                return new Dictionary<string, int> { [Yes] = await NeedFollowUp(db, filtered, waitingOnCaller ?? []).CountAsync(ct) };
             case OnWaitingList:
                 return new Dictionary<string, int> { [Yes] = await filtered.CountAsync(Waits(db), ct) };
             case Status:

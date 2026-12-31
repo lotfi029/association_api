@@ -247,14 +247,23 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSu
 
 // ---------------------------------------------------------------- D4: production settings
 
-/// <summary>D4 «إعدادات الإنتاج»: the default production warehouse (optional).</summary>
-public sealed record ProductionSettings(Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr);
+/// <summary>D4 «إعدادات الإنتاج»: the default production warehouse (optional), and the numbers that the kitchen's pages and its
+/// notifications follow (association_docs#300, #301): <c>MealsExpiringHours</c> = a meal batch is near its end from this many hours before
+/// (1 to 168); <c>DraftOrderDays</c> = a draft order waits too long after this many days; <c>LineShortDays</c> = a line short of materials
+/// waits for someone from this many days before its planned day; <c>LineFinishDays</c> = a line in production waits to be finished after this
+/// many days (each 1 to 365).</summary>
+public sealed record ProductionSettings(
+    Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr, int MealsExpiringHours, int DraftOrderDays, int LineShortDays, int LineFinishDays);
 
 public sealed record GetProductionSettingsQuery : IQuery<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsCommand(Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
+/// <summary>What is null stays as it is.</summary>
+public sealed record UpdateProductionSettingsCommand(
+    Guid? DefaultWarehouseId, int? MealsExpiringHours = null, int? DraftOrderDays = null, int? LineShortDays = null, int? LineFinishDays = null)
+    : ICommand<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsRequest(Guid? DefaultWarehouseId);
+public sealed record UpdateProductionSettingsRequest(
+    Guid? DefaultWarehouseId, int? MealsExpiringHours = null, int? DraftOrderDays = null, int? LineShortDays = null, int? LineFinishDays = null);
 
 // ---------------------------------------------------------------- KL-A6: «مخازن المطبخ»
 

@@ -1,4 +1,4 @@
-# DEPLOY-API: gates, the 7 idempotent migration scripts, and the two production images.
+# DEPLOY-API: gates, the 8 idempotent migration scripts, and the two production images.
 #   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
 #                                        tagged <sha> + latest
 #                                        then deploy that sha to the VPS (job `deploy`)
@@ -47,7 +47,7 @@ jobs:
         run: node scripts/check.mjs
 
       # ---- migration scripts ----
-      - name: Generate the 7 idempotent migration scripts
+      - name: Generate the 8 idempotent migration scripts
         run: |
           dotnet tool restore
           bash deploy/migrate/build-scripts.sh
@@ -130,6 +130,21 @@ jobs:
           - group: needs
             runners: nwf export
             packages: poppler-utils
+          # the notification center: who is told, the text, reading, what is finished, and the lists
+          - group: notifications
+            runners: ntf ntfset ntfrcv
+          # the kinds of each module: who is told, the text, the record it opens, and «تم»
+          - group: notification-kinds-1
+            runners: ntfinv ntffin
+          - group: notification-kinds-2
+            runners: ntfkm ntfkl
+          - group: notification-kinds-3
+            runners: ntffam ntfemp
+          - group: notification-kinds-4
+            runners: ntfspn
+          # the center closed to all but «مدير النظام», then opened: it starts the stack's API again, so it runs alone and last
+          - group: notification-opening
+            runners: ntfopen
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web

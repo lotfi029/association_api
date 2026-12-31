@@ -1,7 +1,7 @@
-// INV3 P5 proofs - reports, dashboard, export gate, settings bounds, the submit events, the low-stock job and the goods
-// contribution reader. One self-contained scenario: OB yesterday (100 @ 20), then today PR Donation 50 @ 22, SI to a family
+// INV3 P5 proofs - reports, dashboard, export gate, settings bounds, the submit events and the goods contribution
+// reader. One self-contained scenario: OB yesterday (100 @ 20), then today PR Donation 50 @ 22, SI to a family
 // 30, a return of 5 against that SI, and a PR return of 10 against the donation.
-import { api, request, sql1, eq, ok, suite, log, freshNationalId, roleUser, userToken, waitFor } from '../proofs/lib.mjs';
+import { api, request, sql1, eq, ok, suite, log, freshNationalId, roleUser, userToken } from '../proofs/lib.mjs';
 import { employeeRefs, grantPermission } from '../proofs/finlib.mjs';
 import { expectError, families, group, plainItem, tag, unit } from './inv3lib.mjs';
 
@@ -70,7 +70,7 @@ export default async function reports(admin) {
     eq(`${gw.rows[0].qty}/${gw.rows[0].value}`, `${n.rows[0].qty}/${n.rows[0].value}`, 'warehouse total');
   });
 
-  await s.proof('P5.3', 'reorder level 200: belowMinimum and low-stock list it; the dashboard counts it; the low-stock job stamps it once', async () => {
+  await s.proof('P5.3', 'reorder level 200: belowMinimum and low-stock list it; the dashboard counts it', async () => {
     await api('PUT', `/api/inventory/items/${item}/reorder-levels`, admin, { warehouseId: main, minQty: 200 });
     const below = await api('GET', `/api/inventory/reports/stock-balance?warehouseId=${main}&belowMinimum=true`, admin);
     const low = await api('GET', `/api/inventory/reports/low-stock?warehouseId=${main}`, admin);
@@ -80,18 +80,6 @@ export default async function reports(admin) {
     const dash = await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, admin);
     log(`  dashboard: ${JSON.stringify(dash)}`);
     eq(dash.belowMinimum, 1, 'dashboard below minimum');
-    // the job ticks every minute and runs when the live interval has passed - 0 makes the next tick run.
-    await api('PUT', '/api/inventory/settings/Inventory.LowStockCheckIntervalMinutes', admin, { value: '0' }, [200, 204]);
-    let stamp;
-    try {
-      stamp = await waitFor(() => sql1(`select "LowStockNotifiedAt" is not null from inv."ItemReorderLevels" where "ItemId"='${item}' and "WarehouseId"='${main}'`) === 't', 'the low-stock job', 150000);
-      await new Promise((r) => setTimeout(r, 65000)); // one more tick: the stamp stops a second event
-    } finally {
-      await api('PUT', '/api/inventory/settings/Inventory.LowStockCheckIntervalMinutes', admin, { value: '60' }, [200, 204]);
-    }
-    const events = sql1(`select count(*) from shared.outbox_messages where type like 'Inventory.Contracts.Events.StockBelowMinimum%' and content->>'productId' = '${item}'`);
-    log(`  job stamped: ${stamp}; StockBelowMinimum outbox rows for the item: ${events}`);
-    eq(events, '1', 'one event per crossing');
   });
 
   await s.proof('P5.4', 'issues-by-family net of the return (30 − 5); receipts-by-supplier net of the PR return (50 − 10), kind Donation', async () => {
@@ -136,13 +124,13 @@ export default async function reports(admin) {
   // P5.7 (IGoodsContributionReader) was proved once through a temporary route, removed before commit (B3/N2 precedent) -
   // the reader has no consumer yet. Quoted in PROGRESS ## INV3-P5.
 
-  await s.proof('P5.8', 'settings: ExpiryWarningDays and the approval limit of a count are gone (not listed, update 404); an interval is bounded', async () => {
+  await s.proof('P5.8', 'settings: ExpiryWarningDays, the approval limit of a count and the interval of the low-stock job are gone (not listed, update 404); a number of days is bounded', async () => {
     const list = JSON.stringify(await api('GET', '/api/inventory/settings', admin));
-    for (const gone of ['Inventory.ExpiryWarningDays', 'Inventory.AdjustmentApprovalThreshold']) {
+    for (const gone of ['Inventory.ExpiryWarningDays', 'Inventory.AdjustmentApprovalThreshold', 'Inventory.LowStockCheckIntervalMinutes']) {
       ok(!list.includes(gone), `${gone} is not listed`);
       await expectError('PUT', `/api/inventory/settings/${gone}`, admin, { value: '10' }, 404, 'Setting.NotFound');
     }
-    await expectError('PUT', '/api/inventory/settings/Inventory.LowStockCheckIntervalMinutes', admin, { value: '20000' }, 400, 'Setting.InvalidValue');
+    await expectError('PUT', '/api/inventory/settings/Lending.DueSoonDays', admin, { value: '400' }, 400, 'Setting.InvalidValue');
   });
 
   await sorting(s, admin, { g, piece, day, submit });

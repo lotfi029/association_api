@@ -58,7 +58,15 @@ const EMPLOYEE_NAME_AR = {
   rvp1half: 'عاكس بلا صلاحية ترحيل',
   mcb1scoped: 'مدير خزائن صندوق واحد',
   cfd1none: 'بلا صلاحية نقل المستندات',
+  ntfopened: 'فتح الإشعار', ntfunopened: 'لم يفتح الإشعار', ntflate: 'جاء بعد الإشعار', ntfagain: 'قارئ العائد', ntfwitness: 'شاهد الإشعار', ntfholder: 'صاحب صلاحية جديدة', ntfkept: 'قارئ القديم', ntfkeptother: 'قارئ القديم الثاني',
+  ntfpart: 'قارئ البقية', ntffilter: 'قارئ التصفية', ntflost: 'فقد الصلاحية', ntfbell: 'طاه له الجرس', ntfreader: 'قارئ الإشعارات', ntfone: 'أمين الإشعار الأول', ntfother: 'أمين الإشعار الثاني', ntfoutsider: 'طباخ بلا إشعار', ntfkeeper: 'أمين مخزن الإشعارات', ntfgiven: 'يطلب باستثناء', ntfdenied: 'ممنوع من الطلب', ntfdeniedview: 'ممنوع من عرض الأوامر', ntfcook: 'طاهي الإشعارات', ntfsuspended: 'أمين مخزن موقوف',
+  ntflend: 'أمين الإعارات', ntflendmanager: 'مدير الإعارات', ntflendcook: 'طاه بلا إعارات', ntflendlost: 'أمين فقد الإعارات',
 };
+
+/** Arabic names for the employee labels of one runner, so that each runner keeps its own names in its own file. */
+export function employeeNames(names) {
+  Object.assign(EMPLOYEE_NAME_AR, names);
+}
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
 export async function newEmployee(admin, label, { departmentId, email = true } = {}) {

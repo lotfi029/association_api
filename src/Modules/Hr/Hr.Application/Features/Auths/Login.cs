@@ -1,4 +1,4 @@
-using System.Globalization;
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts.Auth;
@@ -49,7 +49,8 @@ internal sealed class LoginHandler(
     IJwtProvider jwtProvider,
     IOptions<AuthSessionOptions> sessionOptions,
     TimeProvider timeProvider,
-    IServiceScopeFactory scopeFactory) : ICommandHandler<LoginCommand, AuthTokenResponse>
+    IServiceScopeFactory scopeFactory,
+    SaveSignal saves) : ICommandHandler<LoginCommand, AuthTokenResponse>
 {
     /// <summary>A well-formed ASP.NET Identity v3 hash that no password matches. Exists only so
     /// the unknown-user path costs the same PBKDF2 work as the known-user path - an unknown user
@@ -120,6 +121,10 @@ internal sealed class LoginHandler(
             if (isolatedEmployee is not null)
             {
                 await isolatedUserManager.AccessFailedAsync(isolatedEmployee);
+                if (await isolatedUserManager.IsLockedOutAsync(isolatedEmployee))
+                {
+                    saves.Nudge(); // this command fails, so nothing else says that something was saved: a locked account is told (association_docs#303)
+                }
             }
 
             await LoginThrottle.RecordFailureAsync(scopeFactory, throttleKey, now, options, ct);
@@ -146,9 +151,10 @@ internal sealed class LoginHandler(
         // the sign-in outright - it marks MustChangePassword instead and lets it through, the
         // same recoverable shape an admin-issued temporary password already has. Refusing it here
         // left no way back: /change-password itself requires authentication, so a password that
-        // expired on its own could brick the account short of an admin reset.
-        int maxAgeDays = await ReadPasswordMaxAgeDaysAsync(ct);
-        if (maxAgeDays > 0 && employee.PasswordChangedAt is { } changedAt
+        // expired on its own could brick the account short of an admin reset. One that must be changed already
+        // stays as it is: a temporary password that nobody used is not the person's own (association_docs#303).
+        int maxAgeDays = await PasswordAge.MaxDaysAsync(db, ct);
+        if (maxAgeDays > 0 && !employee.MustChangePassword && employee.PasswordChangedAt is { } changedAt
             && (now - changedAt).TotalDays >= maxAgeDays)
         {
             employee.MarkPasswordReset(now);
@@ -175,20 +181,5 @@ internal sealed class LoginHandler(
         return Result.Success(new AuthTokenResponse(
             accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt,
             RefreshTokenIssuer.SessionEnd(sessionStart, options), employee.MustChangePassword));
-    }
-
-    private async Task<int> ReadPasswordMaxAgeDaysAsync(CancellationToken ct)
-    {
-        string? raw = await db.Settings
-            .Where(s => s.Key == SettingKeys.SecurityPasswordMaxAgeDays)
-            .Select(s => s.Value)
-            .FirstOrDefaultAsync(ct);
-
-        // Not yet seeded (H6) or unparseable - fail open to "no max age" rather than crash the
-        // login path over a missing settings row; H6's seeder is what makes this a real limit.
-        // FIX-9 review response: CultureInfo.InvariantCulture - settings are written invariant,
-        // read under a request culture that defaults to ar (B3); see GetPasswordPolicyHandler's
-        // identical fix.
-        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int days) ? days : 0;
     }
 }

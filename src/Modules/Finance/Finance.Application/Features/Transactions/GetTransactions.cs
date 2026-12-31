@@ -72,10 +72,7 @@ internal sealed class GetTransactionsHandler(
             .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview);
         if (query.NeedsAction == true)
         {
-            // FRD-A2 «تحتاج إجراء»: still waiting (a Draft, or a PendingApproval left from before NOAPP, which can still be
-            // posted), or flagged for review and not closed (the dashboard's review count).
-            q = q.Where(x => x.Status == TransactionStatus.Draft || x.Status == TransactionStatus.PendingApproval
-                || x.NeedsReview && x.Status != TransactionStatus.Rejected && x.Status != TransactionStatus.Cancelled);
+            q = q.Where(TransactionWaiting.NeedsAction);
         }
 
         if (TransactionParties.TryParse(query.PartyType, out PartyType partyType) && query.PartyId is Guid partyId)

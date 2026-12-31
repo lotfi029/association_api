@@ -6,11 +6,11 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Inventory.Contracts;
 using Inventory.Infrastructure.Access;
-using Inventory.Infrastructure.Jobs;
 using Inventory.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Notifications.Contracts.Waiting;
 
 namespace Inventory.Infrastructure;
 
@@ -67,11 +67,9 @@ internal sealed class InventoryModule : IModule
         services.AddScoped(typeof(Contracts.Kitchen.IKitchenStockPosting),
             Assembly.Load("Inventory.Application").GetType("Inventory.Application.Features.KitchenStock.KitchenStockPosting", throwOnError: true)!);
 
-        services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
+        services.AddWaitingSources(Assembly.Load("Inventory.Application")); // association_docs#292: what waits here, for the notifications
 
-        // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's
-        // RefreshTokenPruningService.
-        services.AddHostedService<LowStockJob>();
+        services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
 
         return services;
     }

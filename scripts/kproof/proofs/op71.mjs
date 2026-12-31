@@ -12,7 +12,11 @@ export default async function op71(f) {
   const s = suite('op71');
   const { sk, hr } = f.tokens;
   const put = (key, ids, token = sk) => api('PUT', `${PATH}/${key}`, token, { ids }, [200]);
-  const get = (token = sk) => api('GET', PATH, token);
+  /** The three lists. The read also says whether the person has the new bell (association_docs#293): its own proof is ntf 7. */
+  const get = async (token = sk) => {
+    const { menuPins, createPins, reportPins } = await api('GET', PATH, token);
+    return { menuPins, createPins, reportPins };
+  };
   const row = (user) => sql1(`select count(*) from hr.employee_preferences where "EmployeeId"='${user.id}'`);
   /** A refused PUT: 400 with this code, and its text in the asked language. */
   const refused = async (key, body, code, lang) => {

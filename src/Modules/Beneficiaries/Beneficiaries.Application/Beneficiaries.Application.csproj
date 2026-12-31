@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
+    <ProjectReference Include="..\..\Notifications\Notifications.Contracts\Notifications.Contracts.csproj" />
     <!-- FAM-A4: publishes FamilyMembersMoved / FamilyMerged, declared by their consumer (Contracts-only; FAM-A0 R6: no cycle). -->
     <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
