@@ -87,10 +87,11 @@ export default async function ntfopen(f) {
     return async () => (await list(token)).items.filter((n) => !had.has(n.id));
   };
   const toCatchUp = () => sql1('select cardinality("CatchUpKinds") from ntf."CheckState"');
-  /** A morning of every kind, whatever it brings: the day they were told on moves one day back, and with `opening` that of the opening too. */
+  /** A morning of every kind, whatever it brings: the day they were told on moves one day back (a number
+   *  below 0 is no kind: ntf 25 leaves it), and with `opening` that of the opening too. */
   const everyMorning = async ({ opening }) => {
     sql(`update ntf."Mornings" set "ToldOn" = "ToldOn" - 1;${opening ? ' update ntf."CheckState" set "CatchUpAfter" = "CatchUpAfter" - 1' : ''}`);
-    await waitFor(() => sql1(`select count(*) from ntf."Mornings" where "ToldOn" < date '${dayOffset(0)}'`) === '0', 'the morning', 30000);
+    await waitFor(() => sql1(`select count(*) from ntf."Mornings" where "Kind" > 0 and "ToldOn" < date '${dayOffset(0)}'`) === '0', 'the morning', 30000);
   };
 
   try {
