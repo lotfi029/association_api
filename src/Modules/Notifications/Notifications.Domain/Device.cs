@@ -24,8 +24,8 @@ internal sealed class Device
     public Guid Number { get; private set; }
 
     /// <summary>Where the push server of the browser's maker takes a push for it. Never written to the log. Null once that server said that
-    /// it is gone (association_docs#311): nothing goes there until a page starts there again, with the address it has then. What each person
-    /// chose there is kept, so that nobody turns it on twice.</summary>
+    /// it is gone (association_docs#311), or the browser has another number now: nothing goes there until a page starts there again, with the
+    /// address it has then. What each person chose there is kept, so that nobody turns it on twice.</summary>
     public string? Endpoint { get; private set; }
 
     /// <summary>The device's public key, and the secret it shares with us: a push is sealed with both, so only the device reads it.</summary>
@@ -39,6 +39,10 @@ internal sealed class Device
 
     /// <summary>A browser renews its address now and then, and one whose storage was cleared has a new number.</summary>
     public void IsNow(Guid number, PushAddress address) => (Number, Endpoint, P256dh, Auth) = (number, address.Endpoint, address.P256dh, address.Auth);
+
+    /// <summary>The browser was known by another number before: who chose something there, and nothing here yet, finds it here as it was.</summary>
+    public void GoesOnFrom(Device before) =>
+        _employees.AddRange(before._employees.Where(e => !_employees.Exists(mine => mine.EmployeeId == e.EmployeeId)).Select(e => e.On(Id)));
 
     /// <summary>The person's page started there: the device is theirs, and nobody else's.</summary>
     public DeviceEmployee TakenBy(Guid employeeId, DateTimeOffset atUtc)
@@ -89,6 +93,9 @@ internal sealed class DeviceEmployee
         DateTimeOffset quietBy = now - QuietAfter;
         return e => e.IsOwner && e.IsOn && !e.IsPaused && e.LastSignInAtUtc > quietBy;
     }
+
+    /// <summary>The same choice on another device, which is not theirs until their page starts there.</summary>
+    public DeviceEmployee On(Guid deviceId) => new(deviceId, EmployeeId) { IsOn = IsOn, IsPaused = IsPaused, LastSignInAtUtc = LastSignInAtUtc };
 
     /// <summary>They pressed «تفعيل». Off until then.</summary>
     public bool IsOn { get; private set; }

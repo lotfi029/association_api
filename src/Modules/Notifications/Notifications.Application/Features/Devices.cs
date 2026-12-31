@@ -31,8 +31,6 @@ internal sealed class RegisterDeviceHandler(
     NotificationsDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IOptions<PushOptions> options, ILogger<RegisterDeviceHandler> logger)
     : ICommandHandler<RegisterDeviceCommand, DeviceState>
 {
-    private const long LockKey = 0x4E54465044; // "NTFPD"
-
     public async Task<Result<DeviceState>> HandleAsync(RegisterDeviceCommand command, CancellationToken ct = default)
     {
         if (!Uri.TryCreate(command.Endpoint, UriKind.Absolute, out Uri? server) || !PushServers.Accept(server, options.Value.ExtraOrigin))
@@ -44,16 +42,18 @@ internal sealed class RegisterDeviceHandler(
 
         var address = new PushAddress(command.Endpoint!, command.P256dh!, command.Auth!);
         // One at a time: two pages of one browser often start together, and both would add the device.
-        await AdvisoryLock.AcquireXactAsync(db, [LockKey], ct);
+        await db.LockDevicesAsync(ct);
         List<Device> known = await db.Devices.Include(d => d.Employees)
             .Where(d => d.Number == command.Number || d.Endpoint == address.Endpoint)
             .ToListAsync(ct);
 
-        // By its number first. Another one with this address is the same browser, from before its storage was cleared.
+        // By its number first. Another one with this address is the same browser, under the number it had before.
         Device? device = known.Find(d => d.Number == command.Number) ?? known.FirstOrDefault();
         foreach (Device before in known.Where(d => d != device))
         {
-            await db.Devices.Where(d => d.Id == before.Id).ExecuteDeleteAsync(ct);
+            // It is not deleted (BR-007), and a check may be saving a push for it. At once, because an address stands on one device only.
+            await db.Devices.Where(d => d.Id == before.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.Endpoint, (string?)null), ct);
+            device!.GoesOnFrom(before);
         }
 
         if (device is null)
@@ -115,7 +115,15 @@ internal sealed class PauseDeviceHandler(NotificationsDbContext db, ICurrentUser
 
 internal static class MyDevice
 {
-    /// <summary>What the person chose on the device, while it is theirs.</summary>
-    public static Task<DeviceEmployee?> MineAsync(this NotificationsDbContext db, Guid number, Guid me, CancellationToken ct) =>
-        db.Devices.Where(d => d.Number == number).SelectMany(d => d.Employees).SingleOrDefaultAsync(e => e.EmployeeId == me && e.IsOwner, ct);
+    private const long LockKey = 0x4E54465044; // "NTFPD"
+
+    /// <summary>What the person chose on the device, while it is theirs. No other request changes it until this one is saved.</summary>
+    public static async Task<DeviceEmployee?> MineAsync(this NotificationsDbContext db, Guid number, Guid me, CancellationToken ct)
+    {
+        await db.LockDevicesAsync(ct);
+        return await db.Devices.Where(d => d.Number == number).SelectMany(d => d.Employees).SingleOrDefaultAsync(e => e.EmployeeId == me && e.IsOwner, ct);
+    }
+
+    /// <summary>Before what is known of a device is read to change it: pages of one browser ask at the same moment.</summary>
+    public static Task LockDevicesAsync(this NotificationsDbContext db, CancellationToken ct) => AdvisoryLock.AcquireXactAsync(db, [LockKey], ct);
 }

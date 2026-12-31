@@ -30,9 +30,11 @@
 //   28 a server that stops in the middle loses no push; one sent twice has the same mark
 //   29 the deploy check's line: sent, refused, and for devices that are gone
 //   30 the log of the whole run holds no address, key or text
-//   31 with no key on the server nothing about push shows, every call is refused, and the bell works
+//   31 an address goes from one number to another: one push, and what each person chose under either number is kept
+//   32 «تفعيل» pressed many times at once is one trial push
+//   33 with no key on the server nothing about push shows, every call is refused, and the bell works
 // 8 to 11 start the stack's API again with other hours (`stack.sh hours`), because a proof runs at any time of the day: it is night when the
-// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 28 stops and starts it; 31 starts it with no key and then
+// hours say so. The day begins when the last check is moved a day back in the database (`dayBegins`). 28 stops and starts it; 33 starts it with no key and then
 // with it. So this runner comes last in a prove: the proofs that count lines of the API's log cannot run after it.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { apiLogCount } from './finlib.mjs';
@@ -48,7 +50,7 @@ employeeNames({
   ntfpushhost: 'طاه بعنوان غريب', ntfpushredirect: 'طاه يحال جهازه',
   ntfpushslow: 'أمين جهازه بطيء', ntfpushquick: 'أمين جهازه سريع', ntfpushnight: 'أمين في الليل', ntfpushmorning: 'أمين يصبح', ntfpushsingle: 'أمين له واحد', ntfpushread: 'أمين قرأ ليلًا',
   ntfpushinformed: 'طاه ينتهي استثناؤه', ntfpushmany: 'أمين كثير الإشعارات', ntfpushsource: 'أمين النصوص', ntfpushtexts: 'أمين يقرأ النصوص', ntfpushdown: 'أمين عند التوقف', ntfpushnokey: 'أمين بلا مفتاح',
-  ntfpushfirst: 'أمين يسبق', ntfpushnext: 'أمين يليه', ntfpushrenewed: 'أمين تجدد عنوانه', ntfpushchanged: 'أمين غيّر كلمته', ntfpushreset: 'أمين أعيدت كلمته', ntfpushkept: 'أمين لم يتغير', ntfpushaway: 'أمين غاب شهرًا', ntfpushrole: 'أمين زاد دوره', ntfpushlost: 'أمين فقد دوره', ntfpushold: 'أمين جهازه قديم', ntfpushwaits: 'أمين ينتظر إشعاره', ntfpushttl: 'أمين ينتهي يومه', ntfpushrefused: 'أمين رُفض جهازه', ntfpushagain: 'أمين يعاد إليه', ntfpushgivenup: 'أمين لا يصله', ntfpushdone: 'أمين أنجز', ntfpushrestart: 'أمين عند الإعادة', ntfpushcounted: 'طاه يُعد', ntfpushlooker: 'طاه يشغّل جهازه', ntfpushgone: 'أمين زال عنوانه', ntfpushpaused: 'أمين خرج بالزر', ntfpushstranger: 'أمين لم يدخل هناك',
+  ntfpushfirst: 'أمين يسبق', ntfpushnext: 'أمين يليه', ntfpushrenewed: 'أمين تجدد عنوانه', ntfpushchanged: 'أمين غيّر كلمته', ntfpushreset: 'أمين أعيدت كلمته', ntfpushkept: 'أمين لم يتغير', ntfpushaway: 'أمين غاب شهرًا', ntfpushrole: 'أمين زاد دوره', ntfpushlost: 'أمين فقد دوره', ntfpushold: 'أمين جهازه قديم', ntfpushwaits: 'أمين ينتظر إشعاره', ntfpushttl: 'أمين ينتهي يومه', ntfpushrefused: 'أمين رُفض جهازه', ntfpushagain: 'أمين يعاد إليه', ntfpushgivenup: 'أمين لا يصله', ntfpushdone: 'أمين أنجز', ntfpushrestart: 'أمين عند الإعادة', ntfpushcounted: 'طاه يُعد', ntfpushlooker: 'طاه يشغّل جهازه', ntfpushgone: 'أمين زال عنوانه', ntfpushpaused: 'أمين خرج بالزر', ntfpushstranger: 'أمين لم يدخل هناك', ntfpushmoved: 'أمين انتقل عنوانه', ntfpushbeside: 'أمين يجاوره', ntfpushtwice: 'طاه يضغط مرارًا',
 });
 
 const [LOW_STOCK, RECEIVED, EXCEPTION, OWN_EXCEPTION] = [11, 16, 37, 40];
@@ -872,7 +874,44 @@ export default async function ntfpush(f) {
     ok(known['an address or a key of a device'].length > 0 && known['our private key'][0].length === 43, 'there was something to look for');
   });
 
-  await s.proof(31, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
+  await s.proof(31, 'An address that goes from one number to another gets one push, and what people chose under either number is kept', async () => {
+    const [keeper, beside] = [await newUser(admin, 'ntfpushmoved', ['Storekeeper']), await newUser(admin, 'ntfpushbeside', ['Storekeeper'])];
+    const browser = await deviceOf(keeper);
+    const other = newDevice();
+    await register(beside.token, other);
+    await turn(beside.token, other, true);
+    turnedOn(beside, other);
+    await gets(other, 1, 'the trial of the other number');
+
+    // The same browser says another number now, one that is known already.
+    const now = { ...browser, number: other.number };
+    eq((await register(keeper.token, now)).isOn, true, 'they turned this browser on: it stays on, and nothing is asked');
+    turnedOn(keeper, now);
+    await low('حلبة');
+    await gets(browser, 2, 'one push, not one for each number');
+    await gets(other, 1, 'nothing at the address that the other number had');
+
+    // The earlier number again, with an address of its own.
+    const earlier = { ...newDevice(), number: browser.number };
+    eq((await register(keeper.token, earlier)).isOn, true, 'what they chose under the earlier number');
+    turnedOn(keeper, earlier);
+    eq((await register(beside.token, now)).isOn, true, 'and what the colleague chose under the other');
+    await low('ينسون');
+    await getEach([[browser, 3], [earlier, 1]], 'each address: one push, for whoever is there');
+  });
+
+  await s.proof(32, 'Pressed many times at once, «تفعيل» sends one trial push', async () => {
+    const cook = await newUser(admin, 'ntfpushtwice', ['Cook']);
+    for (let i = 0; i < 3; i += 1) {
+      const device = newDevice();
+      await register(cook.token, device);
+      await Promise.all(Array.from({ length: 8 }, () => turn(cook.token, device, true)));
+      turnedOn(cook, device);
+      await gets(device, 1, 'one trial push');
+    }
+  });
+
+  await s.proof(33, 'With no key on the server nothing about push shows, every call is refused, and the bell works', async () => {
     const keeper = await newUser(admin, 'ntfpushnokey', ['Storekeeper']);
     const device = await deviceOf(keeper);
     try {
