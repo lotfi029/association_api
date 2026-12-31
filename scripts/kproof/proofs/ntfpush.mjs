@@ -774,6 +774,8 @@ export default async function ntfpush(f) {
     await low('كراث');
     await gets(device, 2, 'the first try');
     const { id } = (await mine(keeper.token, LOW_STOCK))[0];
+    // In the last hour of the day the last wait would pass the evening, and the push would be dropped before its fifth try.
+    sql(`update ntf."Pushes" set "UntilUtc" = now() + interval '1 day' where "NotificationId" = '${id}' and "EndedAtUtc" is null`);
     const errors = () => pushLog().slice(before).filter((l) => l.level === 'fail' && l.text.includes('500')).length;
     for (let tries = 2; tries <= 5; tries += 1) {
       eq(errors(), 0, 'no error while it is still tried');
