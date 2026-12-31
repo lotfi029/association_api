@@ -18,16 +18,7 @@ internal sealed class MyNotifications(
     {
         var me = Guid.Parse(currentUser.UserId!);
         EmployeeAccess? person = await access.GetAsync(me, ct);
-        if (person is null || !options.Value.IsOpenFor(person))
-        {
-            return new ReadableNotifications(db, null);
-        }
-
-        return new ReadableNotifications(db, new Receiver(me, person.Permissions)
-        {
-            Funds = (await reach.FundsAsync([person], ct)).GetValueOrDefault(me, Reached.Nothing),
-            Departments = (await reach.DepartmentsAsync([person], ct)).GetValueOrDefault(me, Reached.Nothing),
-        });
+        return new ReadableNotifications(db, person is not null && options.Value.IsOpenFor(person) ? await reach.ReceiverAsync(person, ct) : null);
     }
 }
 

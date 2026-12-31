@@ -40,11 +40,13 @@ public static class OrganizationCalendar
     /// valid local time that day), not midnight - every other day is unaffected.
     /// </para>
     /// </summary>
-    public static DateTime LocalDayStartUtc(DateOnly localDate)
-    {
-        var localMidnight = DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+    public static DateTime LocalDayStartUtc(DateOnly localDate) => LocalHourUtc(localDate, 0);
 
-        DateTime firstValidLocal = localMidnight;
+    /// <summary>The UTC instant at which the clock in Egypt shows <paramref name="hour"/> on <paramref name="localDate"/>; 24 is the start of
+    /// the next day. An hour that a spring-forward skips is the first valid time after it, as in <see cref="LocalDayStartUtc"/>.</summary>
+    public static DateTime LocalHourUtc(DateOnly localDate, int hour)
+    {
+        DateTime firstValidLocal = DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified).AddHours(hour);
         while (EgyptTimeZone.IsInvalidTime(firstValidLocal))
         {
             firstValidLocal = firstValidLocal.AddMinutes(1);

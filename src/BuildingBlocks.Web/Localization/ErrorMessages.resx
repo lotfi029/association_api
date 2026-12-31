@@ -3513,4 +3513,13 @@
   <data name="Notification.KindNotFound" xml:space="preserve">
     <value>هذا النوع من الإشعارات غير موجود.</value>
   </data>
+  <data name="Push.Off" xml:space="preserve">
+    <value>الإشعارات على الأجهزة غير متاحة.</value>
+  </data>
+  <data name="Push.DeviceNotFound" xml:space="preserve">
+    <value>هذا الجهاز غير مسجل لك. أعد تحميل الصفحة.</value>
+  </data>
+  <data name="Push.AddressRefused" xml:space="preserve">
+    <value>هذا المتصفح لا يدعم الإشعارات على الجهاز.</value>
+  </data>
 </root>

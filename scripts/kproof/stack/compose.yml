@@ -1,6 +1,6 @@
 # A throwaway test stack (association_docs#117). Never start it by hand: stack.sh makes the secrets and sets every variable.
-# It is deploy/compose.prod.yml without TLS and backup, built from checkouts, with one part more: `front` (front.mjs), which the
-# web's Caddy knows as `api`. The real API is `backend`.
+# It is deploy/compose.prod.yml without TLS and backup, built from checkouts, with two parts more: `front` (front.mjs), which the
+# web's Caddy knows as `api`, and `push` (push.mjs), the false push server. The real API is `backend`.
 # Every container, volume, network and image carries the label ams.stack=<name>: `stack.sh down` removes by it.
 
 x-labels: &labels
@@ -77,6 +77,14 @@ services:
       Notifications__CheckEverySeconds: "10"
       # The hour of the kinds that follow a date. 0: it is morning at any time a proof runs. Another hour: AMS_MORNING_HOUR=8 stack.sh up …
       Notifications__MorningHour: ${AMS_MORNING_HOUR:-0}
+      # The hour from which nothing is pushed. 24: never, so that a push comes at any time a proof runs ("stack.sh hours" changes both).
+      Notifications__EveningHour: ${AMS_EVENING_HOUR:-24}
+      # Web push: a key of this stack's own ("stack.sh push off" takes it away), and the false push server, the one address beside the browser
+      # makers' that is accepted. Production never sets ExtraOrigin.
+      Notifications__Push__PublicKey: ${AMS_PUSH_PUBLIC_KEY-${PUSH_PUBLIC_KEY}}
+      Notifications__Push__PrivateKey: ${AMS_PUSH_PRIVATE_KEY-${PUSH_PRIVATE_KEY}}
+      Notifications__Push__Subject: https://stack.example.invalid
+      Notifications__Push__ExtraOrigin: http://push:8080
       # Expired meals are recorded as waste at once, so that a proof does not wait 15 minutes for the job.
       Kitchen__MealExpiryEverySeconds: "10"
     volumes:
@@ -112,6 +120,19 @@ services:
     networks:
       net:
         aliases: [api]
+
+  push:
+    image: node:24-alpine
+    labels: *labels
+    user: node
+    init: true
+    command: ["node", "/push.mjs"]
+    volumes:
+      - ./push.mjs:/push.mjs:ro
+    # A free port on this machine, for the proofs (AMS_PUSH_URL).
+    ports:
+      - "127.0.0.1::8080"
+    networks: [net]
 
   web:
     profiles: [web]

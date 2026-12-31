@@ -32,6 +32,7 @@ internal sealed class FinanceKindDefinitions : IKindDefinitions
         new(FinanceKinds.FundBelowZero, NotificationModules.Finance, n => $"{ArabicCount.Of(n, "صندوق", "صندوقان", "صناديق", "صندوقًا")} برصيد سالب")
         {
             ReceivedBy = ["Finance.Funds.Manage"],
+            OnLockedScreen = "صندوق يحتاج مراجعة",
         },
     ];
 

@@ -12,6 +12,7 @@ using Notifications.Contracts.Waiting;
 using Notifications.Infrastructure.Access;
 using Notifications.Infrastructure.Check;
 using Notifications.Infrastructure.Days;
+using Notifications.Infrastructure.Pushing;
 using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Infrastructure;
@@ -30,7 +31,21 @@ internal sealed class NotificationsModule : IModule
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        services.AddOptions<PushOptions>()
+            .Bind(cfg.GetSection(PushOptions.SectionName))
+            .Validate(o => o.IsWhole, $"{PushOptions.SectionName}: PublicKey, PrivateKey and an https Subject belong together, or none of them.")
+            .ValidateOnStart();
+
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddSingleton<IPushKey, PushKey>();
+        services.AddSingleton<PushSignal>();
+        services.AddSingleton<IPushSender, WebPushSender>();
+        services.AddSingleton<PushHours>();
+        services.AddScoped<MorningNews>();
+        services.AddScoped<PushReceiver>();
+        services.AddScoped<PushQueue>();
+        services.AddScoped<PushSending>();
+        services.AddHostedService<PushLoop>();
         services.AddSingleton<IPermissionSource, NotificationsPermissionSource>();
         services.AddScoped<NotificationDays>();
         services.AddScoped<INotificationDays>(sp => sp.GetRequiredService<NotificationDays>());

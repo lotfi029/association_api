@@ -29,6 +29,10 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
     public string TitleAr(Notification notification, int count) =>
         Texts.ElementAtOrDefault(notification.Text) ?? Title(count, notification.Stage, notification.Days ?? 0);
 
+    /// <summary>What a push says in place of the title, when that would tell a stranger too much on a locked screen (association_docs#306). It is
+    /// the same for any number of records.</summary>
+    public string? OnLockedScreen { get; init; }
+
     /// <summary>Nothing waits in it: it says that something happened. It has no «تم», is unread until it is opened, and is deleted 90 days
     /// after it was sent.</summary>
     public bool OnlyInforms { get; init; }

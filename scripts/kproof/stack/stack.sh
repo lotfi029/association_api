@@ -7,10 +7,14 @@
 #   stack.sh prove <runner...>                  API proofs: sec3, frd, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
 #   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
+#                                               and, for information, the web pushes of the last day
 #   stack.sh year  [fill|measure]               a year of work in the database, then the times of the notification check and of the calls a
 #                                               page makes (scripts/kproof/ntf-year); both without a word. Then take the stack down
 #   stack.sh bell  <all|admins>                 starts the API again with the notification center open for all, as after up, or for
 #                                               «مدير النظام» alone
+#   stack.sh push  <on|off>                     starts the API again with a key for web push, as after up, or with none
+#   stack.sh hours <morning> <evening>          starts the API again with these hours in Cairo: morning notifications and pushes start at the first
+#                                               (0-23), pushes stop at the second (0-24). After up they are 0 and 24: always day
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
 #   stack.sh down                               removes this stack: containers, volumes, network, images, secrets, output
 #
@@ -62,7 +66,7 @@ LABEL="ams.stack=$NAME"
 
 # The settings and secrets kept in stack.env; never taken from the caller's environment.
 SETTINGS=(STACK_NAME STACK_PORT STACK_WEB_PORT STACK_SUBNET STACK_API STACK_WEB)
-SECRETS=(POSTGRES_PASSWORD DB_APP_PASSWORD JWT_KEY AMS_SEED_ADMIN_PASSWORD AMS_TEST_PASSWORD)
+SECRETS=(POSTGRES_PASSWORD DB_APP_PASSWORD JWT_KEY AMS_SEED_ADMIN_PASSWORD AMS_TEST_PASSWORD PUSH_PUBLIC_KEY PUSH_PRIVATE_KEY)
 for v in "${SETTINGS[@]}" "${SECRETS[@]}"; do unset "$v"; printf -v "$v" '%s' ''; done
 
 # ---------------- helpers ----------------
@@ -84,6 +88,14 @@ local_docker() {
 }
 
 random() { node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))'; }
+
+# A key pair for web push, as the browsers and the API write one: "<public> <private>".
+push_keys() {
+  node -e '
+    const { d, x, y } = require("node:crypto").generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
+    const point = Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]);
+    console.log(`${point.toString("base64url")} ${d}`);'
+}
 
 save_env() {
   local v
@@ -157,8 +169,9 @@ proof_env() {
   AMS_PG_CONTAINER="$(container db)"
   AMS_PG_PORT="$(docker port "$AMS_PG_CONTAINER" 5432/tcp | head -n 1)"
   AMS_PG_PORT="${AMS_PG_PORT##*:}"
+  AMS_PUSH_URL="http://$(docker port "$(container push)" 8080/tcp | head -n 1)"
   AMS_API_LOG="$(node_path "$OUT/api.log")"
-  export AMS_PG_CONTAINER AMS_PG_PORT AMS_API_LOG AMS_SEED_ADMIN_PASSWORD AMS_TEST_PASSWORD
+  export AMS_PG_CONTAINER AMS_PG_PORT AMS_PUSH_URL AMS_API_LOG AMS_SEED_ADMIN_PASSWORD AMS_TEST_PASSWORD
   export PGPASSWORD="$POSTGRES_PASSWORD" AMS_API_URL="$API_URL" AMS_WEB_URL="$WEB_URL" AMS_API_DIR="$STACK_API"
   export AMS_KPROOF_DB="$DB_NAME" AMS_KPROOF_CONFIRM="$DB_NAME"
 }
@@ -221,6 +234,7 @@ up() {
   mkdir -p "$OUT"
   chmod 700 "$STATE_ROOT" "$DIR"
   : > "$DIR/no-ca"
+  [ -n "$PUSH_PRIVATE_KEY" ] || read -r PUSH_PUBLIC_KEY PUSH_PRIVATE_KEY < <(push_keys)
   for v in "${SECRETS[@]}"; do
     [ -n "${!v}" ] || printf -v "$v" '%s' "Ks$(random)A7q" # capital, small, digit: the seeded password rules
   done
@@ -270,6 +284,7 @@ prove() {
     [ -n "$suite" ] || die "no runner $a in scripts/kproof/proofs, kv2 or inv3"
     chosen[$suite]+=" $runner"
   done
+  rm -f "$OUT/api-earlier.log"
   follow_api_log
   for suite in "${!chosen[@]}"; do
     file="$OUT/prove-$suite${chosen[$suite]// /-}.txt"
@@ -340,6 +355,8 @@ checks() {
     got="$(docker exec "$db" psql -X -U postgres -d "$DB_NAME" -Atc "SELECT count(*) FROM $view WHERE schemaname = 'fin'")"
     if [ -n "$want" ] && [ "$got" = "$want" ]; then log "ok   $c: $got"; else failed=1; log "FAIL $c: the database has $got, expect.env says ${want:-nothing}"; fi
   done
+  # For information, as deploy/checks.sh prints it.
+  log "$(docker exec -i "$db" psql -X -U postgres -d "$DB_NAME" -At -v ON_ERROR_STOP=1 < "$STACK_API/deploy/migrate/checks/ntf_push_day.sql" || true)"
   [ "$failed" = 0 ] || die "a check failed"
 }
 
@@ -355,30 +372,62 @@ year() {
   done
 }
 
-# The API's container is made anew from its image: code that was only copied into the old one is gone, and a proof that counts lines of
-# its log cannot run after this in the same prove.
+# again <log> <NAME=value...>: starts the API again with these settings of compose.yml, and the others of that kind as they are now. Its
+# container is made anew from its image: code that was only copied into the old one is gone, and a proof that counts lines of its log
+# cannot run after this in the same prove.
+again() {
+  local id file="$1"; shift
+  id="$(container backend)"
+  AMS_MORNING_HOUR="$(docker exec "$id" printenv Notifications__MorningHour)"
+  AMS_EVENING_HOUR="$(docker exec "$id" printenv Notifications__EveningHour)"
+  AMS_OPEN_FOR_ALL="$(docker exec "$id" printenv Notifications__OpenForAll)"
+  AMS_PUSH_PUBLIC_KEY="$(docker exec "$id" printenv Notifications__Push__PublicKey)"
+  AMS_PUSH_PRIVATE_KEY="$(docker exec "$id" printenv Notifications__Push__PrivateKey)"
+  export AMS_MORNING_HOUR AMS_EVENING_HOUR AMS_OPEN_FOR_ALL AMS_PUSH_PUBLIC_KEY AMS_PUSH_PRIVATE_KEY "$@"
+  mkdir -p "$OUT"
+  # The log goes with a container that is replaced, and a proof may read all of it (apiLog in proofs/ntflib.mjs).
+  logged "$file" compose stop backend
+  docker logs "$id" > "$OUT/api-stopped.log" 2>&1
+  logged "$file" compose up -d --no-deps --no-build backend
+  [ "$(container backend)" = "$id" ] || cat "$OUT/api-stopped.log" >> "$OUT/api-earlier.log"
+  rm -f "$OUT/api-stopped.log"
+  wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
+}
+
 bell() {
-  local open id
+  local open
   case "${args[*]}" in
     all) open=true ;;
     admins) open=false ;;
     *) die "bell: all or admins" ;;
   esac
   load
-  id="$(container backend)"
-  AMS_MORNING_HOUR="$(docker exec "$id" printenv Notifications__MorningHour)"
-  export AMS_MORNING_HOUR AMS_OPEN_FOR_ALL="$open"
-  mkdir -p "$OUT"
-  logged bell.log compose up -d --no-deps --no-build backend
-  wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
+  again bell.log AMS_OPEN_FOR_ALL="$open"
   log "$NAME: the notification center is open for ${args[0]}, after ${SECONDS}s"
+}
+
+push() {
+  load
+  case "${args[*]}" in
+    on) again push.log AMS_PUSH_PUBLIC_KEY="$PUSH_PUBLIC_KEY" AMS_PUSH_PRIVATE_KEY="$PUSH_PRIVATE_KEY" ;;
+    off) again push.log AMS_PUSH_PUBLIC_KEY= AMS_PUSH_PRIVATE_KEY= ;;
+    *) die "push: on or off" ;;
+  esac
+  log "$NAME: web push is ${args[0]}, after ${SECONDS}s"
+}
+
+hours() {
+  [[ "${args[*]}" =~ ^(1?[0-9]|2[0-3])\ (1?[0-9]|2[0-4])$ ]] || die "hours: two hours, 0-23 and 0-24"
+  load
+  again hours.log AMS_MORNING_HOUR="${args[0]}" AMS_EVENING_HOUR="${args[1]}"
+  log "$NAME: morning is at ${args[0]} and evening at ${args[1]}, after ${SECONDS}s"
 }
 
 logs() {
   if [ ${#args[@]} -eq 0 ]; then save_logs; return; fi
   local id
   id="$(docker ps -aq --filter "label=$LABEL" --filter "label=com.docker.compose.service=${args[0]}")"
-  [ -n "$id" ] || die "the stack $NAME has no ${args[0]} (db, migrate, backend, front, web)"
+  [ -n "$id" ] || die "the stack $NAME has no ${args[0]} (db, migrate, backend, front, push, web)"
   docker logs "$id"
 }
 
@@ -401,7 +450,7 @@ down() {
 }
 
 case "$command" in
-  up|seed|prove|walk|checks|year|bell|logs|down) local_docker; "$command" ;;
+  up|seed|prove|walk|checks|year|bell|push|hours|logs|down) local_docker; "$command" ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "unknown command $command" ;;
 esac

@@ -20,6 +20,8 @@ internal sealed class DailyDeletion(NotificationsDbContext db, IKindRules kinds)
         await db.Matters.Where(Retention.IsLongSolved(now))
             .Where(m => !db.Set<NotificationMatter>().Any(l => l.MatterId == m.Id))
             .ExecuteDeleteAsync(ct);
+        await db.Pushes.Where(Retention.IsLongDone(now)).ExecuteDeleteAsync(ct);
+        await db.Devices.Where(Retention.IsLongQuiet(now)).ExecuteDeleteAsync(ct);
         state.Deleted(today);
     }
 }

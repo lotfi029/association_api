@@ -5,11 +5,8 @@
 //   4  it happens once: neither the next morning nor a permission gained later brings what is old
 // The runner starts the stack's API again with the setting off, and then on (`stack.sh bell`), so it needs a stack, and it comes last in a
 // prove: the proofs that count lines of the API's log cannot run after it. Shared helpers: ntflib.mjs.
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { api, dayOffset, eq, familyBody, familyHead, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { PG_CONTAINER } from '../../lib/psql.mjs';
-import { LIST, check, list, mine, morning, one, said, unread } from './ntflib.mjs';
+import { LIST, check, list, mine, morning, one, restart, said, unread } from './ntflib.mjs';
 import { attempt, employeeNames, newUser } from './rvlib.mjs';
 
 const [LOW_STOCK, RECEIVED, RETURN] = [11, 16, 13];
@@ -20,11 +17,7 @@ employeeNames({
 });
 
 /** The center for 'all', or for 'admins' alone. */
-function bell(to) {
-  const stack = execFileSync('docker', ['inspect', '--format', '{{index .Config.Labels "ams.stack"}}', PG_CONTAINER], { encoding: 'utf8' }).trim();
-  if (!stack) throw new Error('ntfopen starts the API again: it runs on a test stack only (scripts/kproof/stack/stack.sh)');
-  execFileSync('bash', [fileURLToPath(new URL('../stack/stack.sh', import.meta.url)), 'bell', to, '--name', stack], { encoding: 'utf8' });
-}
+const bell = (to) => restart('bell', to);
 
 export default async function ntfopen(f) {
   const s = suite('ntfopen', { sameDay: true });

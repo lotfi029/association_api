@@ -1,5 +1,10 @@
 // What the runners of the notification center share (association_docs#292). Each ticket's kinds have a runner of their own beside
 // `ntf` (the center itself, kind 11, mornings by lending, and what happens after «تم»), so that one is run alone while it is built.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PG_CONTAINER } from '../../lib/psql.mjs';
 import { api, dayOffset, sql, sql1, waitFor } from './lib.mjs';
 
 export const LIST = '/api/notifications';
@@ -36,4 +41,42 @@ export async function morning(...kinds) {
   await waitFor(
     () => sql1(`select count(*) from ntf."Mornings" where "Kind" in (${kinds.join(', ')}) and "ToldOn" = date '${dayOffset(0)}'`) === String(kinds.length),
     'the morning', 30000);
+}
+
+/**
+ * The day begins, for a stack whose hours are those of a day: the last check was yesterday, and these kinds were told yesterday. The next
+ * check is so the first of the day, as after a night. What was saved shortly before and is not told yet is told with it.
+ */
+export async function dayBegins(...kinds) {
+  betweenChecks(`update ntf."CheckState" set "LastRunAtUtc" = "LastRunAtUtc" - interval '1 day';
+    update ntf."Mornings" set "ToldOn" = "ToldOn" - 1 where "Kind" in (${[0, ...kinds].join(', ')})`);
+  await check();
+}
+
+/** Starts the stack's API again in another state: `restart('bell', 'admins')`, `restart('push', 'off')`, `restart('hours', '0', '24')`. The proofs that count lines of its
+ *  log cannot run after it in the same prove. */
+export function restart(command, ...state) {
+  const r = stack(command, ...state);
+  if (r.status !== 0) throw new Error(`stack.sh ${command}: ${r.stderr}`);
+}
+
+const STACK = fileURLToPath(new URL('../stack/stack.sh', import.meta.url));
+const stackName = () => execFileSync('docker', ['inspect', '--format', '{{index .Config.Labels "ams.stack"}}', PG_CONTAINER], { encoding: 'utf8' }).trim();
+/** Runs a command of stack.sh for the stack that is proved: `{ status, stdout, stderr }`. */
+export function stack(command, ...args) {
+  const name = stackName();
+  if (!name) throw new Error('this needs a test stack (scripts/kproof/stack/stack.sh)');
+  return spawnSync('bash', [STACK, command, ...args, '--name', name], { encoding: 'utf8' });
+}
+
+const backend = () => execFileSync('docker', ['ps', '-q', '--filter', `label=ams.stack=${stackName()}`, '--filter', 'label=com.docker.compose.service=backend'], { encoding: 'utf8' }).trim();
+/** The secret half of the stack's web push key, to look for it where it must not be. */
+export const pushPrivateKey = () => execFileSync('docker', ['exec', backend(), 'printenv', 'Notifications__Push__PrivateKey'], { encoding: 'utf8' }).trim();
+
+/** The whole log of the stack's API in this prove, also what came before `restart`: AMS_API_LOG follows only the container it began with. */
+export function apiLog() {
+  const earlier = join(dirname(process.env.AMS_API_LOG), 'api-earlier.log');
+  const now = spawnSync('docker', ['logs', backend()], { maxBuffer: 2 ** 30 });
+  if (now.status !== 0) throw new Error('the log of the API cannot be read');
+  return Buffer.concat([existsSync(earlier) ? readFileSync(earlier) : Buffer.alloc(0), now.stdout, now.stderr]);
 }

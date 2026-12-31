@@ -17,7 +17,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230202833_NotificationsNewPeople";
+    public override string LastMigrationId => "20261231181555_NotificationsPushAnswers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -214,6 +214,63 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CheckState", "ntf");
             });
 
+        modelBuilder.Entity("Notifications.Domain.Device", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Endpoint")
+                    .HasColumnType("text");
+
+                b.Property<Guid>("Number")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Endpoint")
+                    .IsUnique();
+
+                b.HasIndex("Number")
+                    .IsUnique();
+
+                b.ToTable("Devices", "ntf");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.DeviceEmployee", b =>
+            {
+                b.Property<Guid>("DeviceId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("EmployeeId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsOn")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsOwner")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsPaused")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset>("LastSignInAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("DeviceId", "EmployeeId");
+
+                b.HasIndex("EmployeeId");
+
+                b.ToTable("DeviceEmployees", "ntf");
+            });
+
         modelBuilder.Entity("Notifications.Domain.KindDays", b =>
             {
                 b.Property<int>("Kind")
@@ -388,6 +445,62 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("NotificationMatters", "ntf");
             });
 
+        modelBuilder.Entity("Notifications.Domain.Push", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("DeviceId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("EmployeeId")
+                    .HasColumnType("uuid");
+
+                b.Property<int?>("End")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("EndedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("NextTryAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("NotificationId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("SavedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Tries")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset>("UntilUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("What")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeviceId");
+
+                b.HasIndex("NextTryAtUtc")
+                    .HasFilter("\"NextTryAtUtc\" IS NOT NULL");
+
+                b.HasIndex("NotificationId");
+
+                b.ToTable("Pushes", "ntf");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.DeviceEmployee", b =>
+            {
+                b.HasOne("Notifications.Domain.Device", null)
+                    .WithMany("Employees")
+                    .HasForeignKey("DeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Notifications.Domain.NotificationMatter", b =>
             {
                 b.HasOne("Notifications.Domain.Matter", "Matter")
@@ -403,6 +516,29 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Matter");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.Push", b =>
+            {
+                b.HasOne("Notifications.Domain.Device", "Device")
+                    .WithMany()
+                    .HasForeignKey("DeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Notifications.Domain.Notification", "Notification")
+                    .WithMany()
+                    .HasForeignKey("NotificationId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Device");
+
+                b.Navigation("Notification");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.Device", b =>
+            {
+                b.Navigation("Employees");
             });
 
         modelBuilder.Entity("Notifications.Domain.Notification", b =>

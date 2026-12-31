@@ -12,4 +12,11 @@ public interface IEmployeeAccessReader
 }
 
 /// <param name="IsAdmin">They hold «مدير النظام».</param>
-public sealed record EmployeeAccess(Guid EmployeeId, bool IsAdmin, IReadOnlySet<string> Permissions);
+public sealed record EmployeeAccess(Guid EmployeeId, bool IsAdmin, IReadOnlySet<string> Permissions)
+{
+    /// <summary>When their password was last changed or reset; null when it never was. Every session from before it has ended.</summary>
+    public DateTimeOffset? PasswordChangedAtUtc { get; init; }
+
+    /// <summary>Too many wrong passwords: they may not sign in for a while. What they hold stays.</summary>
+    public bool IsLockedOut { get; init; }
+}
