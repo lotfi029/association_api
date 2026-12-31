@@ -1,13 +1,14 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Documents;
+using BuildingBlocks.Exports;
 using BuildingBlocks.Messaging;
 using FluentValidation;
-using Inventory.Application.Features.Exports;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
 using Inventory.Contracts.Exports;
 using Inventory.Domain.Documents;
+using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Discovery;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +35,7 @@ internal sealed class ExportDocumentsHandler(
 
     public async Task<Result<ExportFile>> HandleAsync(ExportDocumentsQuery query, CancellationToken ct = default)
     {
-        var export = new SelectedExport(branding, time, user);
+        var export = new SelectedExport(branding, time, user, InventoryPermissions.Reports.Export, ReportErrors.ExportNotPermitted);
         Result<IReadOnlyList<DocumentDetail>> read = await export.ReadAsync(query, one, id => new GetDocumentQuery(null, id), ct);
         if (read.IsFailure)
         {

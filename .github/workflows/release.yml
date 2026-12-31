@@ -126,9 +126,9 @@ jobs:
           # sponsorships; pfd1: every kind of posting, and two people on one account at once
           - group: parties
             runners: spn2 spn3 spn4 spn5 spn6 spn7 frd pfd1
-          # money and stock given for a need; export: the files of the inventory's documents; both read PDFs with pdftotext
+          # money and stock given for a need; exf1, export: the files of the finance's and the inventory's documents; all read PDFs with pdftotext
           - group: needs
-            runners: nwf export
+            runners: nwf exf1 export
             packages: poppler-utils
           # the notification center: who is told, the text, reading, what is finished, and the lists
           - group: notifications

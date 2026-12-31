@@ -1,32 +1,18 @@
-using BuildingBlocks;
-using BuildingBlocks.Documents;
+using BuildingBlocks.Exports;
 using BuildingBlocks.Messaging;
-using FluentValidation;
-using Inventory.Contracts;
-using Inventory.Contracts.Exports;
-using Inventory.Domain.Errors;
 using SharedKernel;
 
-namespace Inventory.Application.Features.Exports;
-
-internal static class SelectedExportRules
-{
-    public static void Apply<T>(AbstractValidator<T> validator) where T : ISelectedExportQuery
-    {
-        validator.RuleFor(q => q.Ids).Must(ids => ids is { Count: > 0 } && ids.Distinct().Count() <= ExportLimits.MaxDocuments)
-            .WithMessage($"اختر من مستند واحد إلى {ExportLimits.MaxDocuments} مستند.");
-        validator.RuleFor(q => q.Format).Must(f => f is "pdf" or "xlsx").WithMessage("الصيغة: PDF أو Excel.");
-    }
-}
+namespace BuildingBlocks.Documents;
 
 /// <summary>What one kind of document says of itself: the paper of one, and its row in the sheet.</summary>
-internal sealed record ExportKind(string ManyAr, string FooterLine, IReadOnlyList<string> Columns);
+public sealed record ExportKind(string ManyAr, string FooterLine, IReadOnlyList<string> Columns);
 
 /// <summary>One document of the file, made only from what its own read gave this caller (scope, prices, names, health).</summary>
-internal sealed record ExportDocument(string Title, string Number, string? Stamp, IReadOnlyList<DocBlock> Blocks, IReadOnlyList<string> Row);
+public sealed record ExportDocument(string Title, string Number, string? Stamp, IReadOnlyList<DocBlock> Blocks, IReadOnlyList<string> Row);
 
-/// <summary>EXP-C: the file of the chosen documents, the same for every list.</summary>
-internal sealed class SelectedExport(IOrganizationBrandingSource branding, TimeProvider time, ICurrentUser user)
+/// <summary>EXP-C: the file of the chosen documents, the same for every list of every module. <paramref name="sheetPermission"/> is the
+/// module's <c>Reports.Export</c>, and <paramref name="notPermitted"/> what a sheet answers without it.</summary>
+public sealed class SelectedExport(IOrganizationBrandingSource branding, TimeProvider time, ICurrentUser user, string sheetPermission, Error notPermitted)
 {
     private const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -35,9 +21,9 @@ internal sealed class SelectedExport(IOrganizationBrandingSource branding, TimeP
         ISelectedExportQuery query, IQueryHandler<TQuery, TDetail> one, Func<Guid, TQuery> ask, CancellationToken ct)
         where TQuery : IQuery<TDetail>
     {
-        if (query.Format == "xlsx" && !user.HasPermission(InventoryPermissions.Reports.Export))
+        if (query.Format == "xlsx" && !user.HasPermission(sheetPermission))
         {
-            return Result.Failure<IReadOnlyList<TDetail>>(ReportErrors.ExportNotPermitted);
+            return Result.Failure<IReadOnlyList<TDetail>>(notPermitted);
         }
 
         var details = new List<TDetail>();

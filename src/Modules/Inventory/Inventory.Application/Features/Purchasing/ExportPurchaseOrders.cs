@@ -1,11 +1,13 @@
 using BuildingBlocks;
 using BuildingBlocks.Documents;
+using BuildingBlocks.Exports;
 using BuildingBlocks.Messaging;
 using FluentValidation;
-using Inventory.Application.Features.Exports;
+using Inventory.Contracts;
 using Inventory.Contracts.Exports;
 using Inventory.Contracts.Purchasing;
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -27,7 +29,7 @@ internal sealed class ExportPurchaseOrdersHandler(
 
     public async Task<Result<ExportFile>> HandleAsync(ExportPurchaseOrdersQuery query, CancellationToken ct = default)
     {
-        var export = new SelectedExport(branding, time, user);
+        var export = new SelectedExport(branding, time, user, InventoryPermissions.Reports.Export, ReportErrors.ExportNotPermitted);
         Result<IReadOnlyList<PurchaseOrderDetail>> read = await export.ReadAsync(query, one, id => new GetPurchaseOrderQuery(id), ct);
         if (read.IsFailure)
         {
