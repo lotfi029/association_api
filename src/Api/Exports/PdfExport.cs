@@ -97,7 +97,7 @@ internal static class PdfExport
 
     private static List<DocBlock> Section(PdfSection section)
     {
-        List<DocBlock> blocks = [.. Cards(section.Metrics), .. Tables(section.Tables), .. Notes(section.Notes)];
+        List<DocBlock> blocks = [.. Cards(section.Metrics), .. Notes(section.Notes), .. Tables(section.Tables)];
         if (!string.IsNullOrWhiteSpace(section.Title))
         {
             blocks.Insert(0, new DocSection(null, section.Title));
