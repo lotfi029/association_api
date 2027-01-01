@@ -1,4 +1,4 @@
-// The nightly kitchen proofs (association_docs#167), seen from outside: the lists of nightly.mjs, and its commands run on fakes.
+// The nightly proofs (association_docs#167, #290), seen from outside: the lists of nightly.mjs, and its commands run on fakes.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,9 +38,11 @@ function fakeWeb(folder, more = []) {
   for (const name of [...WEB.run, ...Object.keys(WEB.leftOut), ...more]) writeFileSync(join(web, 'e2e', 'cloud', `${name.split(' ')[0]}.mjs`), '');
   return web;
 }
-/** The night of association_docs#273: the API proofs in the order of kv2/run.mjs, then the browser proofs, which read what those made. */
+/** The night of association_docs#273: the API proofs in the order of kv2/run.mjs, then the kitchen's browser proofs, which read what those made. */
 const API_FIRST = ['pnk', 'kl', 'kla6', 'mcs', 'klf', 'int', 'krp', 'rvw', 'kro'];
-const THEN_BROWSER = ['kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin', 'kit-export'];
+const THEN_BROWSER = ['kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin', 'kit-export',
+  // association_docs#290: the loan proofs, after all the kitchen ones.
+  'r2w2', 'r2w1', 'r2w3', 'r2w4', 'r2w5', 'r2wfu4', 'loans-now', 'loanwin'];
 const read = (file) => JSON.parse(readFileSync(file, 'utf8')).results;
 const byName = (results) => Object.fromEntries(results.map((r) => [r.name, r]));
 
@@ -93,8 +95,8 @@ test('the night on one stack: the API proofs, then the browser proofs, all of th
   assert.deepEqual(got.mcs.skipped, ['SKIPPED kv2-mcs MCS.9 - needs a Development API']);
 });
 
-test('the browser proofs: 0 steps is no pass, a refusal says why, and a kitchen proof in neither list is a failure', () => {
-  const web = fakeWeb('web', ['knever']);
+test('the browser proofs: 0 steps is no pass, a refusal says why, and of the proofs in neither list only a kitchen one is a failure', () => {
+  const web = fakeWeb('web', ['knever', 'r2w6']);
   const STACK = fakeStack({
     kbuy: ['[10:00:00] kbuy: 0 steps, 0 failures', 0],
     kh: ['all is well', 0],
@@ -180,19 +182,23 @@ test('the report names every failed proof with a link to its log, and one that n
   const good = report();
   assert.equal(good.failed, '0');
   assert.match(good.summary, /1 h 2 min/);
+  assert.match(good.issue, /^All 34 nightly proofs passed\.$/m);
+  assert.match(good.summary, /^## Nightly proofs: all 34 passed$/m);
   for (const [name, reason] of Object.entries({ ...API.leftOut, ...WEB.leftOut })) assert.ok(good.summary.includes(`\`${name}\``) && good.summary.includes(reason), name);
 
   write(night.slice(0, -1).map((r) => (r.name === 'kpo' ? { ...r, ok: false, why: 'it failed @someone <b>' } : r)));
   const bad = report();
   assert.equal(bad.failed, '2');
+  assert.match(bad.issue, /^2 of 34 nightly proofs failed:$/m);
+  assert.match(bad.summary, /^## Nightly proofs: 2 of 34 failed$/m);
   assert.match(bad.issue, /`kpo`[^\n]*https:\/\/example\.test\/job\/7\)[^\n]*`kpo\.txt` of the artifact `proof-logs`/);
-  assert.match(bad.issue, /`kit-export` \(browser\): did not run[^\n]*https:\/\/example\.test\/job\/7/);
+  assert.match(bad.issue, /`loanwin` \(browser\): did not run[^\n]*https:\/\/example\.test\/job\/7/);
   assert.match(bad.issue, /https:\/\/example\.test\/run\/1/);
   assert.doesNotMatch(bad.issue, /@someone|<b>|`klist`/);
 
   // The job never started, so there is no file: every proof of the night is named, the API ones first.
   rmSync(join(dir, 'nightly-result.json'));
   const none = report();
-  assert.equal(none.failed, '26');
+  assert.equal(none.failed, '34');
   assert.deepEqual([...none.issue.matchAll(/^- `([\w-]+)` \((\w+)\): did not run/gm)].map((m) => `${m[2]} ${m[1]}`), [...API_FIRST.map((n) => `api ${n}`), ...THEN_BROWSER.map((n) => `browser ${n}`)]);
 });

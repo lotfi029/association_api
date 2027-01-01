@@ -1,7 +1,8 @@
-# The kitchen's API and browser proofs, every night, on `master` of both code repos (association_docs#167).
+# The kitchen's API and browser proofs, then the loans' browser proofs, every night, on `master` of both code repos
+# (association_docs#167, #290).
 #   What runs, and what is left out with its reason: scripts/kproof/nightly.mjs, the one place for both.
-#   One job on one throwaway stack (scripts/kproof/stack): the API proofs first, then the browser proofs, which read the data that the
-#   API proofs made (association_docs#273). One after another, because some change shared settings.
+#   One job on one throwaway stack (scripts/kproof/stack): the API proofs first, then the kitchen's browser proofs, which read the data
+#   that the API proofs made (association_docs#273), then the loans'. One after another, because some change shared settings.
 #   A failure opens the issue "Nightly kitchen proofs failed" in this repo, or adds to the open one; the next good night closes it.
 # No production secret, no environment, no image pushed, nothing deployed. GitHub runs the schedule from the default branch only.
 name: nightly
@@ -71,8 +72,9 @@ jobs:
     name: proofs
     needs: plan
     runs-on: ubuntu-24.04
-    # 25 proofs took 13.5 minutes on one stack (2026-12-30), before `kit-export`. The rest is room for GitHub's slower machines, the image builds, and
-    # a proof or two that hang until they are stopped (15 minutes for a browser proof, 30 for an API proof).
+    # A whole run of 25 kitchen proofs took 17 to 20 minutes here (2026-12-30), before `kit-export`. The 8 loan proofs are not measured
+    # yet: at 3 minutes each a run stays under 50. The rest is room for a proof or two that hang until they are stopped (15 minutes for a
+    # browser proof, 30 for an API proof).
     timeout-minutes: 90
     env:
       STACK: scripts/kproof/stack/stack.sh
@@ -142,7 +144,7 @@ jobs:
         if: ${{ !success() }}
         run: |
           bash "$STACK" logs --name "$STACK_NAME" || true
-          # Some pictures (the sweeps over the screen widths) go to the web's own out/ and not to the folder the proof is given.
+          # Some pictures (the sweeps over the screen widths, all those of the loan proofs) go to the web's own out/ and not to the folder the proof is given.
           if [ -d "$WEB/e2e/cloud/out" ]; then cp -r "$WEB/e2e/cloud/out" ~/.ams-stacks/"$STACK_NAME"/out/sweeps; fi
 
       # Only out/: the stack's secrets are in the folder above it.

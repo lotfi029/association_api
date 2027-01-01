@@ -1,6 +1,6 @@
-// The kitchen proofs of every night (association_docs#167; .github/workflows/nightly.yml runs them): what runs, and what is left
-// out with its reason. This is the one place for both; nightly.test.mjs fails when a kv2 runner is in neither list, and the night
-// itself fails for a k*.mjs of the web that is in neither.
+// The proofs of every night, the kitchen's and then the loans' (association_docs#167, #290; .github/workflows/nightly.yml runs them):
+// what runs, and what is left out with its reason. This is the one place for both; nightly.test.mjs fails when a kv2 runner is in
+// neither list, and the night itself fails for a k*.mjs of the web that is in neither. No other proof of the web has to be listed.
 //
 //   node scripts/kproof/nightly.mjs run <results.json> <web checkout>           every proof, one after another, on the stack
 //                                                                               $STACK_NAME (default "nightly"), through $STACK
@@ -18,8 +18,8 @@ const KPW = 'retired in kv2/run.mjs: plans and production runs were removed (410
 const KXW = 'retired in its own file (Kitchen V2): it only says to run kmenu, kwin and the proof of the page';
 const DEV_DB = 'goes to the dev database by its port (5544), so it cannot run on a stack until it reads AMS_PG_PORT';
 
-// The browser proofs read what the API proofs made (an active kitchen warehouse, records of the last seven days), so every proof runs
-// on ONE stack, the API proofs first. Alone on a fresh stack, 11 of the 16 browser proofs fail (association_docs#273). When an API
+// The kitchen's browser proofs read what the API proofs made (an active kitchen warehouse, records of the last seven days), so every
+// proof runs on ONE stack, the API proofs first. Alone on a fresh stack, 11 of those 16 fail (association_docs#273). When an API
 // proof fails, the browser proofs still run and are reported as they are: look at the failed API proof first.
 
 /** API proofs (scripts/kproof/kv2), in the order of kv2/run.mjs. */
@@ -37,8 +37,11 @@ export const API = {
 export const WEB = {
   run: [
     'kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin',
-    // Last: it writes two of everything, and others look for their own row among the most urgent ones.
+    // Last of the kitchen's: it writes two of everything, and others look for their own row among the most urgent ones.
     'kit-export',
+    // The loans (association_docs#290). r2w2 first: it puts the LoansOfficer on the loan fund's access list, which the seed does not and
+    // r2w3 and r2w4 need, and it makes the collection and the contact that r2w1 only reads. The others make their own data.
+    'r2w2', 'r2w1', 'r2w3', 'r2w4', 'r2w5', 'r2wfu4', 'loans-now', 'loanwin',
   ],
   leftOut: {
     kxw: KXW, kxw0: KXW, kxw1: KXW, kxw2: KXW, kxw3: KXW, kxw4: KXW,
@@ -107,7 +110,7 @@ async function run(file, web) {
   for (const f of readdirSync(join(web, 'e2e', 'cloud')).filter((n) => /^k.*\.mjs$/.test(n) && !listed.includes(n.slice(0, -4)))) {
     add(didNotRun(BROWSER, f.slice(0, -4), 'it is in neither list of scripts/kproof/nightly.mjs'));
   }
-  // The API proofs first: the browser proofs read what they made. A failed one stops nothing.
+  // The API proofs first: the kitchen's browser proofs read what they made. A failed one stops nothing.
   for (const [kind, proof] of [...API.run.map((p) => ['api', p]), ...WEB.run.map((p) => [BROWSER, p])]) {
     const name = nameOf(proof);
     let args = ['prove', '--name', stackName, `kv2:${name}`];
@@ -186,9 +189,9 @@ function report(folder, summaryFile, issueFile) {
     ...(BREAK ? [`The proof \`${plain(BREAK)}\` was broken on purpose (input \`break\`).`] : []),
   ];
   const skipped = all.flatMap((r) => r.skipped.slice(0, 10).map((line) => `- \`${r.name}\`: ${plain(line)}`));
-  writeFileSync(issueFile, [failed.length ? `${failed.length} of ${all.length} kitchen proofs failed:` : `All ${all.length} kitchen proofs passed.`, '', ...failures, '', ...facts, ''].join('\n'));
+  writeFileSync(issueFile, [failed.length ? `${failed.length} of ${all.length} nightly proofs failed:` : `All ${all.length} nightly proofs passed.`, '', ...failures, '', ...facts, ''].join('\n'));
   writeFileSync(summaryFile, [
-    `## Kitchen proofs: ${failed.length ? `${failed.length} of ${all.length} failed` : `all ${all.length} passed`}`, '', ...failures, '', ...facts, '',
+    `## Nightly proofs: ${failed.length ? `${failed.length} of ${all.length} failed` : `all ${all.length} passed`}`, '', ...failures, '', ...facts, '',
     '### What ran', '', '| Proof | Kind | Result | Steps | Time |', '|---|---|---|---|---|',
     ...all.map((r) => `| \`${r.name}\` | ${r.kind} | ${r.ok ? 'passed' : '**failed**'} | ${r.steps} | ${duration(r.seconds)} |`), '',
     '### What was left out', '', ...[['api', API], [BROWSER, WEB]].flatMap(([kind, list]) => Object.entries(list.leftOut).map(([name, why]) => `- \`${name}\` (${kind}): ${why}`)), '',
