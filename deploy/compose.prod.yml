@@ -67,6 +67,10 @@ services:
       Organization__RegistrationNo: ${ORGANIZATION_REGISTRATION_NO:-}
       # The notification center is open for everyone (appsettings.json). This line leaves it to «مدير النظام» alone; the others then have no bell.
       # Notifications__OpenForAll: "false"
+      # Web push: off while the key is empty. ./push-key.sh makes it. The push servers are told the site's own address.
+      Notifications__Push__PublicKey: ${PUSH_PUBLIC_KEY:-}
+      Notifications__Push__PrivateKey: ${PUSH_PRIVATE_KEY:-}
+      Notifications__Push__Subject: https://${DOMAIN:?DOMAIN is not set}
     volumes:
       - uploads:/data/uploads
     depends_on:
