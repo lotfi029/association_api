@@ -40,7 +40,7 @@ function fakeWeb(folder, more = []) {
 }
 /** The night of association_docs#273: the API proofs in the order of kv2/run.mjs, then the browser proofs, which read what those made. */
 const API_FIRST = ['pnk', 'kl', 'kla6', 'mcs', 'klf', 'int', 'krp', 'rvw', 'kro'];
-const THEN_BROWSER = ['kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin'];
+const THEN_BROWSER = ['kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin', 'kit-export'];
 const read = (file) => JSON.parse(readFileSync(file, 'utf8')).results;
 const byName = (results) => Object.fromEntries(results.map((r) => [r.name, r]));
 
@@ -85,7 +85,7 @@ test('the night on one stack: the API proofs, then the browser proofs, all of th
   assert.deepEqual(read(file).map((r) => `${r.kind} ${r.name}`), [...API_FIRST.map((n) => `api ${n}`), ...THEN_BROWSER.map((n) => `browser ${n}`)]);
   assert.deepEqual(Object.values(got).filter((r) => !r.ok).map((r) => r.name), ['pnk', 'kl', 'kla6']);
   // One stack for all of them, and it is asked in that order.
-  const asked = [...out.matchAll(/^asked: (prove|walk) --name nightly (?:kv2:|\S+night-web )(\w+)/gm)].map((m) => `${m[1]} ${m[2]}`);
+  const asked = [...out.matchAll(/^asked: (prove|walk) --name nightly (?:kv2:|\S+night-web )([\w-]+)/gm)].map((m) => `${m[1]} ${m[2]}`);
   assert.deepEqual(asked, [...API_FIRST.map((n) => `prove ${n}`), ...THEN_BROWSER.map((n) => `walk ${n}`)]);
   assert.match(got.kl.why, /0 steps/);
   assert.match(got.kla6.why, /how many steps/);
@@ -186,13 +186,13 @@ test('the report names every failed proof with a link to its log, and one that n
   const bad = report();
   assert.equal(bad.failed, '2');
   assert.match(bad.issue, /`kpo`[^\n]*https:\/\/example\.test\/job\/7\)[^\n]*`kpo\.txt` of the artifact `proof-logs`/);
-  assert.match(bad.issue, /`kwin` \(browser\): did not run[^\n]*https:\/\/example\.test\/job\/7/);
+  assert.match(bad.issue, /`kit-export` \(browser\): did not run[^\n]*https:\/\/example\.test\/job\/7/);
   assert.match(bad.issue, /https:\/\/example\.test\/run\/1/);
   assert.doesNotMatch(bad.issue, /@someone|<b>|`klist`/);
 
   // The job never started, so there is no file: every proof of the night is named, the API ones first.
   rmSync(join(dir, 'nightly-result.json'));
   const none = report();
-  assert.equal(none.failed, '25');
-  assert.deepEqual([...none.issue.matchAll(/^- `(\w+)` \((\w+)\): did not run/gm)].map((m) => `${m[2]} ${m[1]}`), [...API_FIRST.map((n) => `api ${n}`), ...THEN_BROWSER.map((n) => `browser ${n}`)]);
+  assert.equal(none.failed, '26');
+  assert.deepEqual([...none.issue.matchAll(/^- `([\w-]+)` \((\w+)\): did not run/gm)].map((m) => `${m[2]} ${m[1]}`), [...API_FIRST.map((n) => `api ${n}`), ...THEN_BROWSER.map((n) => `browser ${n}`)]);
 });

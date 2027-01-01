@@ -37,6 +37,8 @@ export const API = {
 export const WEB = {
   run: [
     'kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin',
+    // Last: it writes two of everything, and others look for their own row among the most urgent ones.
+    'kit-export',
   ],
   leftOut: {
     kxw: KXW, kxw0: KXW, kxw1: KXW, kxw2: KXW, kxw3: KXW, kxw4: KXW,
