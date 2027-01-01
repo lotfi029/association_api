@@ -89,7 +89,7 @@ export default async function ntfemp(f) {
     }
   });
 
-  await s.proof(2, '«تم» when the account is opened, and when it opens by itself', async () => {
+  await s.proof(2, '«تم» when the account is opened, and when it opens by itself; locked again at once is told anew', async () => {
     const officer = await newUser(admin, 'ntfempofficer', ['HR']);
     const [opened, waited] = [await newUser(admin, 'ntfemplocked'), await newUser(admin, 'ntfemplocked')];
     const typing = await newUser(admin, 'ntfemptyping');
@@ -106,6 +106,11 @@ export default async function ntfemp(f) {
     eq((await row(waited)).isDone, false, 'the other still waits');
     sql(`update hr."AspNetUsers" set "LockoutEnd" = now() where "Id" = '${waited.id}'`); // its half hour is over
     await waitFor(async () => (await row(waited)).isDone, 'the lock ended', 30000);
+
+    // Another lock is another matter, however soon (association_docs#313): a second notification, so a second push.
+    await lock(opened);
+    await waitFor(async () => (await about(officer, opened, LOCKED)).length === 2, 'the second lock is told', 30000);
+    eq((await about(officer, opened, LOCKED)).map((n) => `${n.isDone} ${n.isUnread}`).sort().join(' / '), 'false true / true false', 'the second waits, unread; the first stays «تم»');
   });
 
   /** The database is told that sign-in was given to them, or their password set, some days ago. */

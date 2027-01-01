@@ -16,6 +16,7 @@ internal sealed class EmployeeKindDefinitions : IKindDefinitions
         {
             ReceivedBy = ["HR.Employees.Unlock"],
             OnLockedScreen = AccountsToFollowUp,
+            AlwaysNew = true,
         },
         new(EmployeeKinds.SignInWithoutRole, NotificationModules.Employees, n => $"{SignIns(n)} بلا دور")
         {

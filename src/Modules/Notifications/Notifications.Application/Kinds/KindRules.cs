@@ -9,6 +9,8 @@ internal sealed class KindRules : IKindRules
 
     public int[] OneEach { get; } = [.. KindCatalogue.All.Where(k => k.OneEach).Select(k => k.Kind)];
 
+    public int[] AlwaysNew { get; } = [.. KindCatalogue.All.Where(k => k.AlwaysNew).Select(k => k.Kind)];
+
     public bool Agrees(int kind, WhoMayAct who) => KindCatalogue.Of(kind).Agrees(who);
 
     public string PushTitleAr(Notification notification, int count)
