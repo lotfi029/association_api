@@ -11,6 +11,9 @@ internal interface IKindRules
     /// <summary>The kinds whose records are never told together: each is a notification of its own.</summary>
     int[] OneEach { get; }
 
+    /// <summary>The kinds that never reopen: a record that waits again is a new matter, however soon.</summary>
+    int[] AlwaysNew { get; }
+
     /// <summary>A record of the kind asks for the permissions by which the kind is offered in «ما يصلني».</summary>
     bool Agrees(int kind, WhoMayAct who);
 

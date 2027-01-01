@@ -67,7 +67,8 @@ internal sealed class NotificationCheck(
         List<Answer> answers = await AskAsync(IsDue, started, catchUp, ct);
         Took("asking the modules", ref phase);
         DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
-        List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
+        List<Matter> known = await db.Matters
+            .Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter && !kinds.AlwaysNew.Contains(m.Kind)).ToListAsync(ct);
         Took("reading what was told", ref phase);
         List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
         IReadOnlyDictionary<Guid, Reached> funds =
