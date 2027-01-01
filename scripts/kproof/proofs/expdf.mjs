@@ -9,6 +9,7 @@
 //   6  twelve columns, with a code under a name: every heading and every cell is there
 //   7  any signed-in role may ask; no token is 401; more than 5 MB is 413
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
@@ -38,6 +39,17 @@ export default async function expdf(f) {
     }
     return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
   };
+  /** What a body said to have `bytes` bytes is answered. Only its first is sent: the API refuses at once and closes, and a door before it
+   * that is still writing the rest says 502 in its place. */
+  const statusOfSize = (bytes) => new Promise((done, failed) => {
+    const headers = { 'Content-Type': 'application/json', 'Content-Length': bytes, Authorization: `Bearer ${admin}` };
+    const call = httpRequest(API_URL + PDF, { method: 'POST', headers, agent: false, timeout: 20_000 }, (res) => {
+      done(res.statusCode);
+      call.destroy();
+    });
+    call.on('timeout', () => call.destroy(new Error('no answer'))).on('error', failed);
+    call.write('{');
+  });
   /** The pages of the PDF of `body`, as compact words. */
   const pages = async (body) => {
     const r = await ask(body);
@@ -150,7 +162,7 @@ export default async function expdf(f) {
     const body = { title: 'KPROOF', fileName: 'KPROOF', tables: [{ columns: ['الكود'], rows: [['KPROOF']] }] };
     for (const [role, token] of Object.entries(f.tokens)) eq((await ask(body, { token })).status, 200, role);
     eq((await ask(body, { token: null })).status, 401, 'no token');
-    eq((await ask({ ...body, notes: ['K'.repeat(5 * 1024 * 1024)] })).status, 413, 'more than 5 MB');
+    eq(await statusOfSize(5 * 1024 * 1024 + 1), 413, 'more than 5 MB');
   });
 
   return s.results;
