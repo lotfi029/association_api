@@ -101,6 +101,11 @@ are public.
   `<Module>.Settings.Manage`; `Settings.*` is the letterhead and the password policy only.
   - One exception, on purpose (association_docs#296): HR's days before an exception ends (`/api/settings/exception-notice`) ask `Notifications.Settings.Manage`, because they are set on the notifications' settings page beside the other days.
   - A one-time `Seed.*` step that changes a role's permissions renews the role's version (`AppRole.RenewVersion()`), or a roles page opened before the deploy saves over it with no `Role.Stale`.
+- **Web push (association_docs#306).** It is on in production. Why and how: `association_docs/modules/notifications/api.md`, "Web push".
+  - A push says a title and an id, nothing else. No name, number, amount or health word may stand on a locked screen: a kind whose title has one gives `OnLockedScreen`.
+  - We send only to the hosts in `PushServers`. The log names a host and a status, never a device's address, a key or a text.
+  - The key is made on the server by `deploy/push-key.sh` and stands in its `.env` only. Never replace it without the owner: every device then waits for its person's next visit.
+  - Proof: `ntfpush`, against the false push server of the test stack; never a real one.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.
