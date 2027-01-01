@@ -20,7 +20,6 @@ import fin7 from './fin7.mjs';
 import fin8 from './fin8.mjs';
 import fin9 from './fin9.mjs';
 import fin10 from './fin10.mjs';
-import fin11 from './fin11.mjs';
 import fin15 from './fin15.mjs';
 import wa from './wa.mjs';
 import csv1 from './csv1.mjs';
@@ -117,6 +116,7 @@ import { refreshTokens } from './rvlib.mjs';
 export const RETIRED = {
   // PTY close-out (E2): four runners that failed at setup in the P5 full run because the features they prove are gone.
   ds: 'INV3: reads inv."Stock" and batches (the pre-V3 stock engine); V3 has one stock engine with StockBalances and no batches - inv2/cat/the INV3 proofs cover it',
+  fin11: 'association_docs#319 (2027-01): each of its proofs was already retired in lib.mjs (half rest on a removed step such as the approval, half on figures that need a rewrite), and nothing reads its loans any more',
   fin12: 'association_docs#224 (2026-12): the simple entries and their open amounts were removed (410 Finance.RouteGone); fcu1 proves the removal, fin15 9 kept the one rule that is about documents',
   pty: 'association_docs#225 (2026-12): the party accounts, their ledger and their moves were removed (410 Finance.RouteGone); fcu1 proves the removal and the rules that stayed (stopped sponsor, merged family, deletion, supplier types), pkt1 / fmo1 the money of a program and a family',
   fin13: 'RAP 2026-12: fixed assets removed (the routes, rules and permissions are gone; the rap runner proves the removal)',
@@ -144,7 +144,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, exb1, exk1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale, ntf, ntfset, ntfinv, ntfrcv, ntffam, ntfspn, ntfkl, ntfkm, ntffin, ntfemp, ntfopen, ntfpush };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, exf1, exb1, exk1, hrlist, hrdetail, hredit, hrroles, hrexcept, hrreset, hrmap, hrdelrole, hrrestore, hrstale, ntf, ntfset, ntfinv, ntfrcv, ntffam, ntfspn, ntfkl, ntfkm, ntffin, ntfemp, ntfopen, ntfpush };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

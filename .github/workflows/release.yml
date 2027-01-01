@@ -104,7 +104,7 @@ jobs:
   # association_docs#117, #132: the proofs go stale when nobody runs them. A pull request runs the groups below side by side, each on
   # a machine and a stack of its own (scripts/kproof/stack), and the four money checks after each. The stacks are thrown away at the
   # end: no secret, no production address, and `deploy` does not wait for them. Only `web` builds the web (its master).
-  # Runners stand in the order of proofs/run.mjs. One whose proofs are all retired (fin7, fin9, fin11, spn1) proves nothing: not here.
+  # Runners stand in the order of proofs/run.mjs. One whose proofs are all retired (fin7, fin9, spn1) proves nothing: not here.
   proofs:
     name: proofs (${{ matrix.group }})
     if: github.event_name == 'pull_request'
