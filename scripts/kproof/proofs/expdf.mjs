@@ -6,7 +6,7 @@
 //   3  nothing to print: 400 with an Arabic detail
 //   4  malformed shapes: what can be drawn is drawn, the rest is 400, never a 5xx
 //   5  a cell of 4000 characters is drawn whole, and no other long text breaks the page; a row that fits a page is never divided
-//   6  twelve columns, with a code under a name: every heading and every cell is there
+//   6  twelve columns, with a code under a name: every heading and every cell is there; fifteen: no number, date or time is broken
 //   7  any signed-in role may ask; no token is 401; more than 5 MB is 413
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -50,15 +50,16 @@ export default async function expdf(f) {
     call.on('timeout', () => call.destroy(new Error('no answer'))).on('error', failed);
     call.write('{');
   });
-  /** The pages of the PDF of `body`, as compact words. */
-  const pages = async (body) => {
+  /** The pages of the PDF of `body`; `pages`: as compact words. */
+  const rawPages = async (body) => {
     const r = await ask(body);
     eq(r.status, 200, `the PDF (${r.status === 200 ? '' : r.body.toString('utf8').slice(0, 200)})`);
     eq(r.headers.get('content-type'), 'application/pdf', 'content type');
     const file = join(out, `${Math.random().toString(36).slice(2)}.pdf`);
     writeFileSync(file, r.body);
-    return pdfText(file).split('\f').slice(0, -1).map(compact);
+    return pdfText(file).split('\f').slice(0, -1);
   };
+  const pages = async (body) => (await rawPages(body)).map(compact);
   const has = (page, ...texts) => texts.forEach((t) => ok(page.includes(compact(pdfForm(t))), `«${t}» is not on the page`));
 
   await s.proof(1, 'The title, who and when, the file name, and every row of a long table with its header on each page', async () => {
@@ -156,6 +157,14 @@ export default async function expdf(f) {
     const p = await pages({ title: 'KPROOF', fileName: 'KPROOF', tables: [{ columns: headings, rows }] });
     p.forEach((page) => has(page, ...headings));
     has(p.join(''), 'صنف', ...rows.flat().map((cell) => cell.split('\n').at(-1)));
+    // The register of the finance's documents, the widest report: no number, date or time is broken into two lines.
+    const who = 'KPROOF محاسب · 02/01/2027 01:18';
+    const register = ['المستند', 'الحالة', 'التاريخ', 'المبلغ', 'الصندوق', 'الحساب', 'البند', 'آلي', 'يحتاج مراجعة', 'المصدر', 'أنشأه', 'أرسله', 'رحّله', 'رفضه', 'ألغاه'];
+    const words = (await rawPages({ title: 'KPROOF', tables: [{ columns: register,
+      rows: [['صرف\nEXP_000005', 'مسودة', '02/01/2027', '12,345.50 ج.م.', 'صندوق القرض الحسن', 'خزينة كفالات', 'مشتريات المخزن', 'نعم', '—', 'المخزن', who, who, who, '—', '—']] }] })).join(' ').split(/\s+/);
+    eq(words.filter((w) => w.includes('EXP_000005')).length, 1, 'the number on one line');
+    eq(words.filter((w) => w.includes('02/01/2027')).length, 4, 'every date on one line');
+    eq(words.filter((w) => w.includes('12,345.50')).length, 1, 'the amount on one line');
   });
 
   await s.proof(7, 'Any signed-in role may ask; no token is 401; more than 5 MB is 413', async () => {

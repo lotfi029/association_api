@@ -17,8 +17,16 @@ internal static class PdfExport
     /// <summary>More do not fit on the paper.</summary>
     private const int MaxColumns = 20;
 
-    /// <summary>The part of the table every column has, whatever it says: less has no room for a letter between its margins.</summary>
-    private const float LeastShare = 0.04f;
+    /// <summary>The table's room in points, and what the margins and the line of a cell take of its column.</summary>
+    private const float TableRoom = 511;
+    private const float AroundText = 7.5f;
+
+    /// <summary>Less has no room for a letter between its margins, and the PDF fails.</summary>
+    private const float LeastColumn = 20;
+
+    /// <summary>In widths of the text's own size. A longer word may be broken, and a longer text makes its column no wider.</summary>
+    private const float LongestWord = 9;
+    private const float LongestLine = 17;
 
     public sealed record PdfRequest(
         string? Title, string? FileName, IReadOnlyList<XlsxExport.XlsxMetaItem?>? Meta, IReadOnlyList<PdfMetric?>? Metrics,
@@ -117,10 +125,18 @@ internal static class PdfExport
         string[] headers = Cells(table.Columns, width);
         List<string[]> rows = [.. (table.Rows ?? []).Where(r => r is not null).Select(r => Cells(r, width))];
         string[]? footer = table.Footer is null ? null : Cells(table.Footer, width);
-        int[] longest = [.. headers.Select((header, i) => Math.Clamp(rows.Select(r => Longest(r[i])).Append(Longest(header)).Append(Longest(footer?[i])).Max(), 4, 30))];
-        float perCharacter = (1 - LeastShare * width) / longest.Sum();
+        float size = PdfBlocks.TableTextSize(width, smallWhenWide: true);
+
+        // A number or a date broken into two lines can be misread: each column has room for its longest word, and the rest of the room goes
+        // to the longer texts.
+        (float Word, float Line)[] needs = [.. headers.Select((header, i) => Needs([header, footer?[i] ?? "", .. rows.Select(r => r[i])]))];
+        float spare = TableRoom - needs.Sum(n => AroundText + n.Word * size);
+        float perLine = spare / needs.Sum(n => n.Line - n.Word + 1);
+        float perWord = (TableRoom - LeastColumn * width) / needs.Sum(n => n.Word); // the words themselves do not fit
         return new DocTable(
-            [.. headers.Select((header, i) => new PdfColumn(header, LeastShare + longest[i] * perCharacter))],
+            [.. headers.Select((header, i) => new PdfColumn(header, spare > 0
+                ? AroundText + needs[i].Word * size + (needs[i].Line - needs[i].Word + 1) * perLine
+                : LeastColumn + needs[i].Word * perWord))],
             rows,
             footer,
             string.IsNullOrWhiteSpace(table.Empty) ? PdfBlocks.Empty : table.Empty,
@@ -128,8 +144,22 @@ internal static class PdfExport
             SmallWhenWide: true);
     }
 
-    /// <summary>The characters of the longest line: a code under a name has its own.</summary>
-    private static int Longest(string? cell) => (cell ?? "").Split('\n').Max(line => line.Length);
+    /// <summary>The widths of the longest word and of the longest line; a code under a name is a line of its own.</summary>
+    private static (float Word, float Line) Needs(IReadOnlyList<string> cells)
+    {
+        string[] lines = [.. cells.SelectMany(c => c.Split('\n')).Distinct()];
+        float word = Math.Clamp(lines.SelectMany(l => l.Split(' ')).Max(Ink), 2, LongestWord);
+        return (word, Math.Clamp(lines.Max(Ink), word, LongestLine));
+    }
+
+    /// <summary>About the width of a text, where 1 is its font size.</summary>
+    private static float Ink(string text) => text.Sum(c => c switch
+    {
+        >= 'A' and <= 'Z' or '_' => 0.7f,
+        >= '0' and <= '9' => 0.63f,
+        '/' or '.' or ',' or ':' => 0.35f,
+        _ => 0.55f,
+    });
 
     private static int Width(PdfTable? table) =>
         (table?.Rows ?? []).Append(table?.Columns).Append(table?.Footer).Max(cells => cells?.Count ?? 0);

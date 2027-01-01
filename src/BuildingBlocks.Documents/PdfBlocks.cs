@@ -57,6 +57,14 @@ public static class PdfBlocks
             }
         });
 
+    /// <summary>The size of a table's text. The web prints 12, 10 and 9 pixels.</summary>
+    public static float TableTextSize(int columns, bool smallWhenWide) => (smallWhenWide ? columns : 0) switch
+    {
+        >= 11 => 6.4f,
+        >= 8 => 7,
+        _ => 8.5f,
+    };
+
     /// <summary>A ruled table inside a navy line, double lines under its header and over its footer: the header row repeats on
     /// every page; a row goes to the next page whole, and only one taller than a page is split; an empty table prints
     /// «لا توجد بيانات»; an optional bold footer row.</summary>
@@ -64,12 +72,7 @@ public static class PdfBlocks
         this IContainer container, IReadOnlyList<PdfColumn> columns, IEnumerable<IReadOnlyList<string>> rows,
         IReadOnlyList<string>? footer = null, string emptyText = Empty, bool smallWhenWide = false)
     {
-        float size = (smallWhenWide ? columns.Count : 0) switch // the web prints 12, 10 and 9 pixels
-        {
-            >= 11 => 6.4f,
-            >= 8 => 7,
-            _ => 8.5f,
-        };
+        float size = TableTextSize(columns.Count, smallWhenWide);
         List<IReadOnlyList<string>> list = [.. rows];
         if (list.Count == 0 && footer is null)
         {
