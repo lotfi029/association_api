@@ -72,8 +72,8 @@ jobs:
     name: proofs
     needs: plan
     runs-on: ubuntu-24.04
-    # A whole run of 25 kitchen proofs took 17 to 20 minutes here (2026-12-30), before `kit-export`. The 8 loan proofs are not measured
-    # yet: at 3 minutes each a run stays under 50. The rest is room for a proof or two that hang until they are stopped (15 minutes for a
+    # A whole run of 25 kitchen proofs took 17 to 20 minutes here (2026-12-30), before `kit-export`. The 8 loan proofs
+    # took 7 on a slower machine (2027-01-01), so a run stays under 35. The rest is room for a proof or two that hang until they are stopped (15 minutes for a
     # browser proof, 30 for an API proof).
     timeout-minutes: 90
     env:
