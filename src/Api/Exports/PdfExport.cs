@@ -17,15 +17,20 @@ internal static class PdfExport
     /// <summary>More do not fit on the paper.</summary>
     private const int MaxColumns = 20;
 
+    /// <summary>A table with more columns lies on a landscape page: the finance register's words alone are wider than a portrait one.</summary>
+    private const int MaxPortraitColumns = 12;
+
     /// <summary>The table's room in points, and what the margins and the line of a cell take of its column.</summary>
-    private const float TableRoom = 511;
+    private const float PortraitRoom = 511;
+    private const float LandscapeRoom = 758;
     private const float AroundText = 7.5f;
 
     /// <summary>Less has no room for a letter between its margins, and the PDF fails.</summary>
     private const float LeastColumn = 20;
 
-    /// <summary>In widths of the text's own size. A longer word may be broken, and a longer text makes its column no wider.</summary>
-    private const float LongestWord = 9;
+    /// <summary>In widths of the text's own size. Room for a document's number, a date and an amount in millions; a longer word may be
+    /// broken where the room is short, and a longer text makes its column no wider.</summary>
+    private const float LongestWord = 7;
     private const float LongestLine = 17;
 
     public sealed record PdfRequest(
@@ -48,7 +53,8 @@ internal static class PdfExport
                 return DoesNotFit();
             }
 
-            List<DocBlock> blocks = Blocks(body);
+            bool landscape = tables.Any(t => Width(t) > MaxPortraitColumns);
+            List<DocBlock> blocks = Blocks(body, landscape ? LandscapeRoom : PortraitRoom);
             if (body is null || blocks.Count == 0)
             {
                 return Invalid("Export.NothingToPrint", "لا يوجد ما يمكن طباعته في هذا التقرير.");
@@ -63,7 +69,7 @@ internal static class PdfExport
             string title = XlsxExport.Trim(body.Title) ?? "تقرير";
             string fileName = XlsxExport.SafeName(XlsxExport.Trim(body.FileName) ?? title);
             var page = new PdfPageInfo(title, null, "", "تقرير", "سري — للاستخدام الداخلي",
-                XlsxExport.ExportedBy(context), clock.GetUtcNow().UtcDateTime, IsReport: true);
+                XlsxExport.ExportedBy(context), clock.GetUtcNow().UtcDateTime, IsReport: true, Landscape: landscape);
             OrganizationBranding letterhead = await branding.GetAsync(context.RequestAborted);
             try
             {
@@ -87,17 +93,17 @@ internal static class PdfExport
         Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: code, detail: detail);
 
     /// <summary>The page from top to bottom: the metrics, the tables, the sections, the notes.</summary>
-    private static List<DocBlock> Blocks(PdfRequest? body) =>
+    private static List<DocBlock> Blocks(PdfRequest? body, float room) =>
     [
         .. Cards(body?.Metrics),
-        .. Tables(body?.Tables),
-        .. (body?.Sections ?? []).OfType<PdfSection>().SelectMany(Section),
+        .. Tables(body?.Tables, room),
+        .. (body?.Sections ?? []).OfType<PdfSection>().SelectMany(s => Section(s, room)),
         .. Notes(body?.Notes),
     ];
 
-    private static List<DocBlock> Section(PdfSection section)
+    private static List<DocBlock> Section(PdfSection section, float room)
     {
-        List<DocBlock> blocks = [.. Cards(section.Metrics), .. Notes(section.Notes), .. Tables(section.Tables)];
+        List<DocBlock> blocks = [.. Cards(section.Metrics), .. Notes(section.Notes), .. Tables(section.Tables, room)];
         if (!string.IsNullOrWhiteSpace(section.Title))
         {
             blocks.Insert(0, new DocSection(null, section.Title));
@@ -116,10 +122,10 @@ internal static class PdfExport
             .Select(row => new DocCards([.. row.Select(m => (m.Label ?? "", ArabicFormat.Text(m.Value), false))], [.. row.Select(m => m.Detail)]));
     }
 
-    private static IEnumerable<DocBlock> Tables(IReadOnlyList<PdfTable?>? tables) =>
-        (tables ?? []).OfType<PdfTable>().Where(t => Width(t) > 0).Select(Table);
+    private static IEnumerable<DocBlock> Tables(IReadOnlyList<PdfTable?>? tables, float room) =>
+        (tables ?? []).OfType<PdfTable>().Where(t => Width(t) > 0).Select(t => Table(t, room));
 
-    private static DocTable Table(PdfTable table)
+    private static DocTable Table(PdfTable table, float room)
     {
         int width = Width(table);
         string[] headers = Cells(table.Columns, width);
@@ -130,13 +136,15 @@ internal static class PdfExport
         // A number or a date broken into two lines can be misread: each column has room for its longest word, and the rest of the room goes
         // to the longer texts.
         (float Word, float Line)[] needs = [.. headers.Select((header, i) => Needs([header, footer?[i] ?? "", .. rows.Select(r => r[i])]))];
-        float spare = TableRoom - needs.Sum(n => AroundText + n.Word * size);
+        float[] wanted = [.. needs.Select(n => AroundText + n.Word * size)];
+        float[] least = [.. wanted.Select(w => Math.Min(w, LeastColumn))];
+        float spare = room - wanted.Sum();
         float perLine = spare / needs.Sum(n => n.Line - n.Word + 1);
-        float perWord = (TableRoom - LeastColumn * width) / needs.Sum(n => n.Word); // the words themselves do not fit
+        float part = (room - least.Sum()) / Math.Max(1, wanted.Sum() - least.Sum()); // the words themselves do not fit
         return new DocTable(
             [.. headers.Select((header, i) => new PdfColumn(header, spare > 0
-                ? AroundText + needs[i].Word * size + (needs[i].Line - needs[i].Word + 1) * perLine
-                : LeastColumn + needs[i].Word * perWord))],
+                ? wanted[i] + (needs[i].Line - needs[i].Word + 1) * perLine
+                : least[i] + (wanted[i] - least[i]) * part))],
             rows,
             footer,
             string.IsNullOrWhiteSpace(table.Empty) ? PdfBlocks.Empty : table.Empty,
@@ -152,12 +160,15 @@ internal static class PdfExport
         return (word, Math.Clamp(lines.Max(Ink), word, LongestLine));
     }
 
-    /// <summary>About the width of a text, where 1 is its font size.</summary>
+    /// <summary>About the width of a text in the fonts of the PDF, where 1 is its font size.</summary>
     private static float Ink(string text) => text.Sum(c => c switch
     {
-        >= 'A' and <= 'Z' or '_' => 0.7f,
-        >= '0' and <= '9' => 0.63f,
+        'I' => 0.28f,
+        >= 'A' and <= 'Z' => 0.72f,
+        >= '0' and <= '9' => 0.64f,
+        '_' or '-' => 0.47f,
         '/' or '.' or ',' or ':' => 0.35f,
+        'س' or 'ش' or 'ص' or 'ض' => 1,
         _ => 0.55f,
     });
 

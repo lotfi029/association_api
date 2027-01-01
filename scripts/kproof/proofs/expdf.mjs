@@ -161,8 +161,8 @@ export default async function expdf(f) {
     const who = 'KPROOF محاسب · 14/03/2026 01:18';
     const register = ['المستند', 'الحالة', 'التاريخ', 'المبلغ', 'الصندوق', 'الحساب', 'البند', 'آلي', 'يحتاج مراجعة', 'المصدر', 'أنشأه', 'أرسله', 'رحّله', 'رفضه', 'ألغاه'];
     const words = (await rawPages({ title: 'KPROOF', tables: [{ columns: register,
-      rows: [['صرف\nEXP_000005', 'مسودة', '14/03/2026', '12,345.50 ج.م.', 'صندوق القرض الحسن', 'خزينة كفالات', 'مشتريات المخزن', 'نعم', '—', 'المخزن', who, who, who, '—', '—']] }] })).join(' ').split(/\s+/);
-    eq(words.filter((w) => w.includes('EXP_000005')).length, 1, 'the number on one line');
+      rows: [['صرف\nINC_000008', 'مسودة', '14/03/2026', '12,345.50 ج.م.', 'صندوق القرض الحسن MYDN58FA', 'خزينة كفالات MYDN58FA', 'مشتريات المخزن', 'نعم', '—', 'المخزن', who, who, who, '—', '—']] }] })).join(' ').split(/\s+/);
+    eq(words.filter((w) => w.includes('INC_000008')).length, 1, 'the number on one line');
     eq(words.filter((w) => w.includes('14/03/2026')).length, 4, 'every date on one line');
     eq(words.filter((w) => w.includes('12,345.50')).length, 1, 'the amount on one line');
   });
