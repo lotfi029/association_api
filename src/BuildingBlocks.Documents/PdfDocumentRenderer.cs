@@ -94,11 +94,19 @@ public static class PdfDocumentRenderer
             case DocKeyValues kv:
                 c.KeyValueGrid(kv.Pairs, kv.Columns);
                 break;
+            case DocTable { Title: { Length: > 0 } title } titled:
+                // Less room than a section asks for, or a section title would stay behind when its first table moves on.
+                c.EnsureSpace(80).Column(col =>
+                {
+                    col.Item().PaddingTop(5).PaddingBottom(2).Text(title).Bold().FontColor(PdfTheme.Navy);
+                    col.Item().Element(x => Draw(x, titled with { Title = null }));
+                });
+                break;
             case DocTable t:
-                c.DataTable(t.Columns, t.Rows, t.Footer, t.Empty);
+                c.DataTable(t.Columns, t.Rows, t.Footer, t.Empty, t.SmallWhenWide);
                 break;
             case DocCards cards:
-                c.PaddingTop(4).StatCards(cards.Cards);
+                c.PaddingTop(4).StatCards(cards.Cards, cards.Details);
                 break;
             case DocText t:
                 Text(c, t);

@@ -17,9 +17,11 @@ public sealed record DocBadge(string Text, string Color);
 
 public sealed record DocKeyValues(IReadOnlyList<(string Key, string Value)> Pairs, int Columns = 2) : DocBlock;
 
+/// <summary><see cref="Title"/> stands over the table and never ends a page without it. <see cref="SmallWhenWide"/>: the text of a PDF
+/// table of 8 columns or more is smaller, as on the printed page of the web (association_docs#260).</summary>
 public sealed record DocTable(
     IReadOnlyList<PdfColumn> Columns, IReadOnlyList<IReadOnlyList<string>> Rows, IReadOnlyList<string>? Footer = null,
-    string Empty = PdfBlocks.Empty) : DocBlock;
+    string Empty = PdfBlocks.Empty, string? Title = null, bool SmallWhenWide = false) : DocBlock;
 
 public enum DocTextStyle
 {
@@ -32,7 +34,9 @@ public enum DocTextStyle
 
 public sealed record DocText(string Text, DocTextStyle Style = DocTextStyle.Normal) : DocBlock;
 
-public sealed record DocCards(IReadOnlyList<(string Label, string Value, bool Negative)> Cards) : DocBlock;
+/// <summary><see cref="Details"/>: a small line under the value of each card, in the cards' order.</summary>
+public sealed record DocCards(
+    IReadOnlyList<(string Label, string Value, bool Negative)> Cards, IReadOnlyList<string?>? Details = null) : DocBlock;
 
 /// <summary>A bordered group (one need: its heading, lines and documents).</summary>
 public sealed record DocBox(IReadOnlyList<DocBlock> Blocks) : DocBlock;

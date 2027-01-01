@@ -52,6 +52,10 @@ public static class PdfLayout
     private const float FrameOuter = 18;
     private const float FrameInner = 22.5f;
 
+    /// <summary>All the room there is for a title. A wider one goes on to a second line; without a limit its row cannot be laid out.</summary>
+    private const float MaxTitle = 485;
+    private const float MaxCompactTitle = 360;
+
     public static void Page(PageDescriptor page, OrganizationBranding branding, PdfPageInfo info)
     {
         DocumentFonts.EnsureRegistered();
@@ -116,7 +120,7 @@ public static class PdfLayout
                     }
 
                     row.RelativeItem().AlignMiddle().Text(branding.Name).FontSize(10.5f).Bold().FontColor(PdfTheme.Navy);
-                    row.AutoItem().AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
+                    row.AutoItem().MaxWidth(MaxCompactTitle).AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
                         .FontSize(9.5f).Bold().FontColor(PdfTheme.Navy);
                 });
                 compact.Item().PaddingTop(5).Element(DoubleLine);
@@ -147,7 +151,7 @@ public static class PdfLayout
         {
             row.RelativeItem().AlignMiddle().Element(DoubleLine);
             row.ConstantItem(13);
-            row.AutoItem().Border(1.1f).BorderColor(PdfTheme.Navy).PaddingVertical(4).PaddingHorizontal(22).Text(title).FontSize(16).Bold().FontColor(PdfTheme.Navy);
+            row.AutoItem().MaxWidth(MaxTitle).Border(1.1f).BorderColor(PdfTheme.Navy).PaddingVertical(4).PaddingHorizontal(22).Text(title).FontSize(16).Bold().FontColor(PdfTheme.Navy);
             row.ConstantItem(13);
             row.RelativeItem().AlignMiddle().Element(DoubleLine);
         });

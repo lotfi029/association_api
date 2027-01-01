@@ -126,9 +126,9 @@ jobs:
           # sponsorships; pfd1: every kind of posting, and two people on one account at once
           - group: parties
             runners: spn2 spn3 spn4 spn5 spn6 spn7 frd pfd1
-          # money and stock given for a need; exf1, exb1, exk1, export: the files of the finance's, the families', the kitchen's and the inventory's documents; all read PDFs with pdftotext
+          # money and stock given for a need; exf1, exb1, exk1, export: the files of the finance's, the families', the kitchen's and the inventory's documents; expdf: the report on screen as a PDF; all read PDFs with pdftotext
           - group: needs
-            runners: nwf exf1 exb1 exk1 export
+            runners: nwf exf1 exb1 exk1 expdf export
             packages: poppler-utils
           # the notification center: who is told, the text, reading, what is finished, and the lists
           - group: notifications

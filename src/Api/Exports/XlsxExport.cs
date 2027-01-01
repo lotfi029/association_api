@@ -26,7 +26,7 @@ internal static class XlsxExport
 {
     public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private const long MaxCsvBytes = 30L * 1024 * 1024;
-    private const int MaxRequestBytes = 5 * 1024 * 1024;
+    public const int MaxRequestBytes = 5 * 1024 * 1024;
     private const int MaxMeta = 20;
     private const int MaxText = 200;
 
@@ -82,7 +82,7 @@ internal static class XlsxExport
         });
 
     /// <summary>The body of <c>POST /api/exports/xlsx</c>.</summary>
-    public sealed record XlsxRequest(string? Title, string? FileName, IReadOnlyList<XlsxMetaItem>? Meta, string? Csv);
+    public sealed record XlsxRequest(string? Title, string? FileName, IReadOnlyList<XlsxMetaItem?>? Meta, string? Csv);
 
     public sealed record XlsxMetaItem(string? Key, string? Value);
 
@@ -94,9 +94,7 @@ internal static class XlsxExport
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Export.CsvRequired", detail: "لا توجد بيانات للتصدير.");
             }
 
-            List<(string Key, string Value)> meta = [.. (body.Meta ?? []).Take(MaxMeta)
-                .Where(m => !string.IsNullOrWhiteSpace(m.Key))
-                .Select(m => (Trim(m.Key)!, Trim(m.Value) ?? "—"))];
+            List<(string Key, string Value)> meta = Meta(body.Meta);
             string title = Trim(body.Title) ?? "تقرير";
             string fileName = SafeName(Trim(body.FileName) ?? title);
             byte[] xlsx = await RenderAsync(context, title, meta, CsvTable.Parse(body.Csv));
@@ -112,15 +110,24 @@ internal static class XlsxExport
         TimeProvider clock = context.RequestServices.GetRequiredService<TimeProvider>();
         string at = OrganizationCalendar.ToLocalTime(clock.GetUtcNow()).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
         meta.Add(("تاريخ التصدير", at));
-        string? by = context.User.FindFirst("name")?.Value ?? context.User.FindFirst(ClaimTypes.Name)?.Value;
-        if (!string.IsNullOrWhiteSpace(by))
+        if (ExportedBy(context) is string by)
         {
-            meta.Add(("صدّره", by.Trim()));
+            meta.Add(("صدّره", by));
         }
 
         OrganizationBranding branding = await context.RequestServices.GetRequiredService<IOrganizationBrandingSource>().GetAsync(context.RequestAborted);
         return XlsxDocumentRenderer.Render(new XlsxReport(title, meta, rows), branding);
     }
+
+    /// <summary>The caller's name, as the file says who made it.</summary>
+    public static string? ExportedBy(HttpContext context) =>
+        Trim(context.User.FindFirst("name")?.Value ?? context.User.FindFirst(ClaimTypes.Name)?.Value);
+
+    /// <summary>The filters of a request body, within the limits.</summary>
+    public static List<(string Key, string Value)> Meta(IReadOnlyList<XlsxMetaItem?>? items) =>
+        [.. (items ?? []).Take(MaxMeta)
+            .Where(m => !string.IsNullOrWhiteSpace(m?.Key))
+            .Select(m => (Trim(m!.Key)!, Trim(m.Value) ?? "—"))];
 
     private static List<(string Key, string Value)> ParseMeta(StringValues values) =>
         [.. values.Take(MaxMeta)
@@ -128,7 +135,7 @@ internal static class XlsxExport
             .Where(p => p.Length == 2 && !string.IsNullOrWhiteSpace(p[0]))
             .Select(p => (Trim(p[0])!, Trim(p[1]) ?? "—"))];
 
-    private static string? Trim(string? value)
+    public static string? Trim(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -144,10 +151,10 @@ internal static class XlsxExport
             ? (parsed.FileNameStar.HasValue ? parsed.FileNameStar.Value : HeaderUtilities.RemoveQuotes(parsed.FileName).Value)
             : null;
 
-    private static string SafeName(string name) =>
+    public static string SafeName(string name) =>
         string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '"' or '\\' or '/' ? '-' : c));
 
-    private static string Disposition(string fileName)
+    public static string Disposition(string fileName)
     {
         var value = new ContentDispositionHeaderValue("attachment");
         value.SetHttpFileName(SafeName(fileName));
