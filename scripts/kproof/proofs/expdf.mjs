@@ -158,12 +158,12 @@ export default async function expdf(f) {
     p.forEach((page) => has(page, ...headings));
     has(p.join(''), 'صنف', ...rows.flat().map((cell) => cell.split('\n').at(-1)));
     // The register of the finance's documents, the widest report: no number, date or time is broken into two lines.
-    const who = 'KPROOF محاسب · 02/01/2027 01:18';
+    const who = 'KPROOF محاسب · 14/03/2026 01:18';
     const register = ['المستند', 'الحالة', 'التاريخ', 'المبلغ', 'الصندوق', 'الحساب', 'البند', 'آلي', 'يحتاج مراجعة', 'المصدر', 'أنشأه', 'أرسله', 'رحّله', 'رفضه', 'ألغاه'];
     const words = (await rawPages({ title: 'KPROOF', tables: [{ columns: register,
-      rows: [['صرف\nEXP_000005', 'مسودة', '02/01/2027', '12,345.50 ج.م.', 'صندوق القرض الحسن', 'خزينة كفالات', 'مشتريات المخزن', 'نعم', '—', 'المخزن', who, who, who, '—', '—']] }] })).join(' ').split(/\s+/);
+      rows: [['صرف\nEXP_000005', 'مسودة', '14/03/2026', '12,345.50 ج.م.', 'صندوق القرض الحسن', 'خزينة كفالات', 'مشتريات المخزن', 'نعم', '—', 'المخزن', who, who, who, '—', '—']] }] })).join(' ').split(/\s+/);
     eq(words.filter((w) => w.includes('EXP_000005')).length, 1, 'the number on one line');
-    eq(words.filter((w) => w.includes('02/01/2027')).length, 4, 'every date on one line');
+    eq(words.filter((w) => w.includes('14/03/2026')).length, 4, 'every date on one line');
     eq(words.filter((w) => w.includes('12,345.50')).length, 1, 'the amount on one line');
   });
 
