@@ -7,7 +7,7 @@ namespace BuildingBlocks.Documents;
 public sealed record PdfColumn(string Header, float Width);
 
 /// <summary>FC A4: the building blocks every export page is made of - a numbered section title, a key/value grid, a data table
-/// (header repeated on every page, rows never split), stat cards, a badge and a note.</summary>
+/// (header repeated on every page, a row split only when it is taller than one), stat cards, a badge and a note.</summary>
 public static class PdfBlocks
 {
     public const string Empty = "لا توجد بيانات";
@@ -57,12 +57,22 @@ public static class PdfBlocks
             }
         });
 
+    /// <summary>The size of a table's text. The web prints 12, 10 and 9 pixels.</summary>
+    public static float TableTextSize(int columns, bool smallWhenWide) => (smallWhenWide ? columns : 0) switch
+    {
+        >= 11 => 6.4f,
+        >= 8 => 7,
+        _ => 8.5f,
+    };
+
     /// <summary>A ruled table inside a navy line, double lines under its header and over its footer: the header row repeats on
-    /// every page; a row is never split across pages; an empty table prints «لا توجد بيانات»; an optional bold footer row.</summary>
+    /// every page; a row goes to the next page whole, and only one taller than a page is split; an empty table prints
+    /// «لا توجد بيانات»; an optional bold footer row.</summary>
     public static void DataTable(
         this IContainer container, IReadOnlyList<PdfColumn> columns, IEnumerable<IReadOnlyList<string>> rows,
-        IReadOnlyList<string>? footer = null, string emptyText = Empty)
+        IReadOnlyList<string>? footer = null, string emptyText = Empty, bool smallWhenWide = false)
     {
+        float size = TableTextSize(columns.Count, smallWhenWide);
         List<IReadOnlyList<string>> list = [.. rows];
         if (list.Count == 0 && footer is null)
         {
@@ -74,7 +84,7 @@ public static class PdfBlocks
         IContainer Column(IContainer cell, int i) =>
             i < columns.Count - 1 ? cell.BorderLeft(0.75f).BorderColor(PdfTheme.Rule) : cell;
 
-        container.Border(1.1f).BorderColor(PdfTheme.Navy).DefaultTextStyle(x => x.FontSize(8.5f)).Table(table =>
+        container.Border(1.1f).BorderColor(PdfTheme.Navy).DefaultTextStyle(x => x.FontSize(size)).Table(table =>
         {
             table.ColumnsDefinition(cd =>
             {
@@ -101,11 +111,16 @@ public static class PdfBlocks
             {
                 IReadOnlyList<string> row = list[r];
                 float under = r < list.Count - 1 ? 0.75f : 0;
-                for (int i = 0; i < columns.Count; i++)
+
+                // One cell over all the columns: the page break is then decided for the row, never for each of its cells.
+                table.Cell().ColumnSpan((uint)columns.Count).PreventPageBreak().Row(line =>
                 {
-                    string value = i < row.Count ? row[i] : "";
-                    Column(table.Cell(), i).BorderBottom(under).BorderColor(PdfTheme.Rule).PaddingVertical(4).PaddingHorizontal(3).ShowEntire().Text(value.Length == 0 ? ArabicFormat.Dash : value);
-                }
+                    for (int i = 0; i < columns.Count; i++)
+                    {
+                        string value = i < row.Count ? row[i] : "";
+                        Column(line.RelativeItem(columns[i].Width), i).BorderBottom(under).BorderColor(PdfTheme.Rule).PaddingVertical(4).PaddingHorizontal(3).Text(value.Length == 0 ? ArabicFormat.Dash : value);
+                    }
+                });
             }
 
             if (footer is not null)
@@ -119,8 +134,9 @@ public static class PdfBlocks
         });
     }
 
-    /// <summary>Stat cards in one row: a label and a value (red when <c>Negative</c>).</summary>
-    public static void StatCards(this IContainer container, IReadOnlyList<(string Label, string Value, bool Negative)> cards) =>
+    /// <summary>Stat cards in one row: a label, a value (red when <c>Negative</c>) and the detail that has something to say.</summary>
+    public static void StatCards(
+        this IContainer container, IReadOnlyList<(string Label, string Value, bool Negative)> cards, IReadOnlyList<string?>? details = null) =>
         container.Row(row =>
         {
             for (int i = 0; i < cards.Count; i++)
@@ -135,6 +151,10 @@ public static class PdfBlocks
                 {
                     c.Item().AlignCenter().Text(label).FontSize(8).FontColor(PdfTheme.Muted);
                     c.Item().AlignCenter().Text(value).FontSize(12).Bold().FontColor(negative ? PdfTheme.Danger : PdfTheme.Navy);
+                    if (details?.ElementAtOrDefault(i) is { Length: > 0 } detail)
+                    {
+                        c.Item().AlignCenter().Text(detail).FontSize(7.5f).FontColor(PdfTheme.Muted);
+                    }
                 });
             }
         });

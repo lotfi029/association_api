@@ -110,6 +110,9 @@ app.MapGet("/api/me", (BuildingBlocks.ICurrentUser currentUser) => Results.Ok(ne
 // EXP-1: a CSV the web built itself (a client-side table) as the same styled Excel file.
 app.MapXlsxExport();
 
+// association_docs#260: the report on screen as a PDF, for a phone whose browser cannot print.
+app.MapPdfExport();
+
 foreach (IModule module in modules)
 {
     module.MapEndpoints(app);

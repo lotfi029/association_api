@@ -67,9 +67,14 @@ public static class PdfText
             Rows = [.. tb.Rows.Select(r => (IReadOnlyList<string>)[.. r.Select(Clean)])],
             Footer = tb.Footer is null ? null : [.. tb.Footer.Select(Clean)],
             Empty = Clean(tb.Empty),
+            Title = CleanOrNull(tb.Title),
         },
         DocText t => t with { Text = Clean(t.Text) },
-        DocCards cards => cards with { Cards = [.. cards.Cards.Select(c => (Clean(c.Label), Clean(c.Value), c.Negative))] },
+        DocCards cards => cards with
+        {
+            Cards = [.. cards.Cards.Select(c => (Clean(c.Label), Clean(c.Value), c.Negative))],
+            Details = cards.Details is null ? null : [.. cards.Details.Select(CleanOrNull)],
+        },
         DocBox box => box with { Blocks = [.. box.Blocks.Select(Clean)] },
         DocColumns cols => cols with { Columns = [.. cols.Columns.Select(c => (IReadOnlyList<DocBlock>)[.. c.Select(Clean)])] },
         _ => block,

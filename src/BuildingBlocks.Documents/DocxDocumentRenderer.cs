@@ -197,6 +197,11 @@ public static class DocxDocumentRenderer
                 }
 
             case DocTable t:
+                if (t.Title is { Length: > 0 } over)
+                {
+                    yield return Para(over, bold: true);
+                }
+
                 if (t.Rows.Count == 0 && t.Footer is null)
                 {
                     yield return Para(t.Empty, color: PdfTheme.Muted, align: JustificationValues.Center);
@@ -210,7 +215,7 @@ public static class DocxDocumentRenderer
 
             case DocCards cards:
                 yield return Table([.. cards.Cards.Select(_ => 1f)], null,
-                    [[.. cards.Cards.Select(c => $"{c.Label}\n{c.Value}")]], null, width, cardColors: [.. cards.Cards.Select(c => c.Negative)]);
+                    [[.. cards.Cards.Select((c, i) => $"{c.Label}\n{c.Value}" + (cards.Details?.ElementAtOrDefault(i) is { Length: > 0 } d ? "\n" + d : ""))]], null, width, cardColors: [.. cards.Cards.Select(c => c.Negative)]);
                 yield return Spacer();
                 break;
 

@@ -8,10 +8,11 @@ namespace BuildingBlocks.Documents;
 /// reference under it («رقم الأسرة BEN_…»), the export number and the footer's short codes. <see cref="ExportedBy"/> and
 /// <see cref="ExportedAtUtc"/> fill the letterhead's information box (EXP-1: who exported the file, and when).
 /// <see cref="Stamp"/> is a word printed large across every page of a document that is not a final one («مسودة», «ملغى»).
-/// <see cref="IsReport"/>: a report has the logo behind its text only; a document has it in its heading too.</summary>
+/// <see cref="IsReport"/>: a report has the logo behind its text only; a document has it in its heading too.
+/// <see cref="Landscape"/>: the page lies on its side, for a table too wide for an upright one.</summary>
 public sealed record PdfPageInfo(
     string Title, string? Reference, string ExportNumber, string FooterCodes, string ConfidentialLine,
-    string? ExportedBy = null, DateTime? ExportedAtUtc = null, string? Stamp = null, bool IsReport = false)
+    string? ExportedBy = null, DateTime? ExportedAtUtc = null, string? Stamp = null, bool IsReport = false, bool Landscape = false)
 {
     /// <summary>The information box under the title: reference, export number, who and when - only the parts that are set.</summary>
     public IReadOnlyList<(string Key, string Value)> Meta()
@@ -52,10 +53,14 @@ public static class PdfLayout
     private const float FrameOuter = 18;
     private const float FrameInner = 22.5f;
 
+    /// <summary>All the room there is for a title. A wider one goes on to a second line; without a limit its row cannot be laid out.</summary>
+    private const float MaxTitle = 485;
+    private const float MaxCompactTitle = 360;
+
     public static void Page(PageDescriptor page, OrganizationBranding branding, PdfPageInfo info)
     {
         DocumentFonts.EnsureRegistered();
-        page.Size(PageSizes.A4);
+        page.Size(info.Landscape ? PageSizes.A4.Landscape() : PageSizes.A4);
         page.MarginTop(38);
         page.MarginBottom(32);
         page.MarginHorizontal(42);
@@ -116,7 +121,7 @@ public static class PdfLayout
                     }
 
                     row.RelativeItem().AlignMiddle().Text(branding.Name).FontSize(10.5f).Bold().FontColor(PdfTheme.Navy);
-                    row.AutoItem().AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
+                    row.AutoItem().MaxWidth(MaxCompactTitle).AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
                         .FontSize(9.5f).Bold().FontColor(PdfTheme.Navy);
                 });
                 compact.Item().PaddingTop(5).Element(DoubleLine);
@@ -147,7 +152,7 @@ public static class PdfLayout
         {
             row.RelativeItem().AlignMiddle().Element(DoubleLine);
             row.ConstantItem(13);
-            row.AutoItem().Border(1.1f).BorderColor(PdfTheme.Navy).PaddingVertical(4).PaddingHorizontal(22).Text(title).FontSize(16).Bold().FontColor(PdfTheme.Navy);
+            row.AutoItem().MaxWidth(MaxTitle).Border(1.1f).BorderColor(PdfTheme.Navy).PaddingVertical(4).PaddingHorizontal(22).Text(title).FontSize(16).Bold().FontColor(PdfTheme.Navy);
             row.ConstantItem(13);
             row.RelativeItem().AlignMiddle().Element(DoubleLine);
         });
